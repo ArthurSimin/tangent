@@ -5399,7 +5399,7 @@ dependencies = [
 
 [[package]]
 name = "tangent"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "dirs",
  "gpui",
@@ -5409,7 +5409,7 @@ dependencies = [
 
 [[package]]
 name = "tangent-game"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",

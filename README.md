@@ -9,6 +9,8 @@
 
 <p align="center">
   <a href="../../actions/workflows/build.yml"><img src="../../actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/ArthurSimin/tangent?color=c4521a" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c4521a" alt="MIT license"></a>
 </p>
 
 <p align="center">
@@ -21,7 +23,7 @@
 <p align="center"><i>Everything above is Tangent itself, playing Stereo Madness with all three coins.</i></p>
 
 > [!IMPORTANT]
-> Tangent is an early prototype, and you need your own copy of Geometry Dash. It contains none of the
+> Tangent plays one level so far, and you need your own copy of Geometry Dash. The program contains none of the
 > game's art, music or levels: it reads them from your installation, and never changes anything there.
 
 ## What works
@@ -68,12 +70,41 @@ The same recorded inputs were played in both games, and all 5,196 frames of vide
 - **Not exact yet:** the rings on rods pulse with the music, but not always at the same moments as in the
   original.
 
-## Run it
+## Goals
 
-You need:
+1. Add settings
+2. Fix ship trail alignment
+3. Improve the pause menu's animation to match Geometry Dash exactly
+4. Remove coin sounds
+5. Add an AI MCP
+6. Add every main level
 
-- **Geometry Dash**, bought and installed ([Steam](https://store.steampowered.com/app/322170/Geometry_Dash/))
-- **Git** and **Rust** from [rustup.rs](https://rustup.rs). The right Rust version is picked automatically.
+Every new goal is either an idea from me (Arthur) or one from the community! Progress is tracked in
+[GOALS.MD](GOALS.MD), and you can [suggest one](../../issues/new).
+
+## Download
+
+You need **Geometry Dash**, bought and installed
+([Steam](https://store.steampowered.com/app/322170/Geometry_Dash/)). On Linux, install it through Steam too;
+Proton is only needed for the original, not for Tangent.
+
+Get the file for your system from the [latest release](../../releases/latest), unpack it, and keep the two
+programs in the same folder.
+
+- **Linux** (`linux-x86_64.tar.gz`): run `./tangent`
+- **Windows** (`windows-x86_64.zip`): open `tangent.exe`. Windows may warn you because the program isn't
+  signed.
+- **macOS** (`macos-universal.tar.gz`, Apple and Intel): run `./tangent` in Terminal. The program isn't signed
+  with an Apple certificate, so macOS may block it at first; you can allow it in System Settings, under
+  Privacy & Security.
+
+> [!NOTE]
+> Tangent is developed and played on Linux. On Windows and macOS it is built and tested automatically,
+> but nobody has played it there yet. Reports are welcome.
+
+## Build it yourself
+
+You need **Git** and **Rust** from [rustup.rs](https://rustup.rs). The right Rust version is picked automatically.
 
 ### Linux
 
@@ -100,8 +131,6 @@ cargo build --release --workspace
 ./target/release/tangent
 ```
 
-Install the game itself through Steam. Proton is only needed for the original, not for Tangent.
-
 ### Windows
 
 Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
@@ -125,17 +154,13 @@ cargo build --release --workspace
 ./target/release/tangent
 ```
 
-> [!NOTE]
-> Tangent is developed and played on Linux. On Windows and macOS it is built and tested automatically,
-> but nobody has played it there yet. Reports are welcome.
-
 ### If the launcher can't find the game
 
 Choose the folder that contains `GeometryDash.exe` (or `Geometry Dash.app` on macOS). You can also skip the
 launcher:
 
 ```bash
-./target/release/tangent-game "/path/to/Geometry Dash"
+./tangent-game "/path/to/Geometry Dash"
 ```
 
 ## Controls
@@ -146,7 +171,9 @@ launcher:
 | Pause | Escape |
 | Full screen | F11 |
 
-## Legal
+## License
+
+Tangent's code is under the [MIT License](LICENSE).
 
 Tangent is an unofficial fan project. It isn't affiliated with or endorsed by RobTop Games. Geometry Dash,
 its art, its music and its levels belong to their owners.

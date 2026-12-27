@@ -1,0 +1,67 @@
+# Builds the downloads for a version tag and attaches them to a draft release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          # An older Ubuntu, so the program also runs on older systems.
+          - { os: ubuntu-22.04, name: linux-x86_64, exe: "" }
+          - { os: windows-latest, name: windows-x86_64, exe: ".exe" }
+          - { os: macos-latest, name: macos-universal, exe: "" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: tangent-${{ github.ref_name }}-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev
+      - run: cargo test --release --workspace --locked
+      - name: Build
+        if: runner.os != 'macOS'
+        run: |
+          cargo build --release --workspace --locked
+          mkdir "$OUT"
+          cp "target/release/tangent${{ matrix.exe }}" "target/release/tangent-game${{ matrix.exe }}" "$OUT/"
+      - name: Build for Apple and Intel processors
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --workspace --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir "$OUT"
+          for p in tangent tangent-game; do
+            lipo -create -output "$OUT/$p" target/{aarch64,x86_64}-apple-darwin/release/$p
+            codesign --force --sign - "$OUT/$p"
+          done
+      - name: Package
+        run: |
+          cp LICENSE README.md "$OUT/"
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/notices.py > "$OUT/THIRD-PARTY-NOTICES.txt"
+          ls -l "$OUT"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$OUT.zip" "$OUT"; else tar -czf "$OUT.tar.gz" "$OUT"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.OUT }}.*
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Tangent ${GITHUB_REF_NAME#v}" --notes "" tangent-*
