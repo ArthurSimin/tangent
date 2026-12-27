@@ -80,7 +80,8 @@ The same recorded inputs were played in both games, and all 5,196 frames of vide
 6. Add every main level
 
 Every new goal is either an idea from me (Arthur) or one from the community! Progress is tracked in
-[GOALS.MD](GOALS.MD), and you can [suggest one](../../issues/new).
+[GOALS.MD](GOALS.MD), and you can [suggest one](../../issues/new). Finished work is listed in the
+[changelog](CHANGELOG.md).
 
 ## Download
 

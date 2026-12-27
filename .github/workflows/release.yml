@@ -8,6 +8,8 @@ permissions:
 jobs:
   package:
     strategy:
+      # One system without a free machine shouldn't stop the others.
+      fail-fast: false
       matrix:
         include:
           # An older Ubuntu, so the program also runs on older systems.
@@ -61,7 +63,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/changes.py "${GITHUB_REF_NAME#v}" > notes.md
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Tangent ${GITHUB_REF_NAME#v}" --notes "" tangent-*
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Tangent ${GITHUB_REF_NAME#v}" --notes-file notes.md tangent-v*
