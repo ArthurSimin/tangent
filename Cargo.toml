@@ -1,0 +1,23 @@
+[package]
+name = "tangent"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+dirs = "6"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Dependencies' debug info makes linking slow and isn't needed here.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[workspace]
+members = ["game"]

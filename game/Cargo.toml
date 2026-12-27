@@ -1,0 +1,16 @@
+[package]
+name = "tangent-game"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+bytemuck = { version = "1", features = ["derive"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+plist = "1"
+pollster = "0.4"
+rodio = { version = "0.21", default-features = false, features = ["playback", "mp3", "vorbis"] }
+wgpu = "31"
+winit = "0.30"

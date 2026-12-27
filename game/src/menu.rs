@@ -1,0 +1,104 @@
+//! The main menu.
+
+use crate::{
+    render::{Canvas, HEIGHT, Look},
+    runner::Runner,
+    ui::{Action, Button, Buttons, draw_ground, mix, rgb},
+};
+
+const GROUND: f32 = 90.0;
+/// The background moves at a tenth of the player's speed.
+const GROUND_SPEED: f32 = 311.58;
+const BACKGROUND_SPEED: f32 = GROUND_SPEED / 10.0;
+
+const COLORS: [[f32; 3]; 8] = [
+    rgb(0, 125, 255),
+    rgb(255, 0, 255),
+    rgb(255, 0, 125),
+    rgb(255, 0, 0),
+    rgb(255, 125, 0),
+    rgb(255, 255, 0),
+    rgb(0, 255, 0),
+    rgb(0, 255, 255),
+];
+
+pub struct Menu {
+    pub time: f32,
+    pub buttons: Buttons,
+    pub runner: Option<Runner>,
+    /// Fixed colour and background offset, for comparing screenshots.
+    pub pinned: Option<([f32; 3], f32, f32)>,
+}
+
+impl Menu {
+    pub fn new(width: f32, runner: Option<Runner>) -> Self {
+        let mut this = Self { time: 0.0, buttons: Buttons::default(), runner, pinned: None };
+        this.resize(width);
+        this
+    }
+
+    pub fn resize(&mut self, width: f32) {
+        use Action::*;
+        let mid = width / 2.0;
+        self.buttons = Buttons::default();
+        self.buttons.list = vec![
+            Button::new("GJ_closeBtn_001", 18.0, 302.0, 0.7, Quit),
+            Button::new("GJ_garageBtn_001", mid - 110.0, 170.0, 1.0, Nothing),
+            Button::new("GJ_playBtn_001", mid, 170.0, 1.0, OpenLevels),
+            Button::new("GJ_creatorBtn_001", mid + 110.0, 170.0, 1.0, Nothing),
+            Button::new("GJ_dailyRewardBtn_001", width - 40.0, 180.0, 1.0, Nothing),
+            Button::new("gj_fbIcon_001", 22.0, 55.0, 0.8, Nothing),
+            Button::new("gj_twIcon_001", 51.0, 55.0, 0.8, Nothing),
+            Button::new("gj_ytIcon_001", 80.0, 55.0, 0.8, Nothing),
+            Button::new("gj_twitchIcon_001", 109.0, 55.0, 0.8, Nothing),
+            Button::new("gj_discordIcon_001", 109.0, 26.0, 0.8, Nothing),
+            Button::new("robtoplogo_small", 50.0, 25.0, 0.8, Nothing),
+            Button::new("GJ_achBtn_001", mid - 83.4, 45.0, 1.0, Nothing),
+            Button::new("GJ_optionsBtn_001", mid - 27.8, 45.0, 1.0, Nothing),
+            Button::new("GJ_statsBtn_001", mid + 27.8, 45.0, 1.0, Nothing),
+            Button::new("GJ_ngBtn_001", mid + 83.4, 45.0, 1.0, Nothing),
+            Button::new("GJ_newsBtn_001", width - 43.0, 45.0, 0.85, Nothing),
+        ];
+    }
+
+    pub fn update(&mut self, dt: f32, width: f32) {
+        self.time += dt;
+        self.buttons.update(dt);
+        if let Some(runner) = &mut self.runner {
+            runner.update(dt, width);
+        }
+    }
+
+    /// Four seconds of blending, then one second of rest.
+    fn color(&self) -> [f32; 3] {
+        let step = (self.time / 5.0) as usize;
+        let t = (self.time % 5.0) / 4.0;
+        mix(COLORS[step % COLORS.len()], COLORS[(step + 1) % COLORS.len()], t)
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas) {
+        let (color, background, ground) = self.pinned.unwrap_or((
+            self.color(),
+            self.time * BACKGROUND_SPEED,
+            self.time * GROUND_SPEED,
+        ));
+        let width = canvas.width;
+        let tile = (width + 40.0).max(HEIGHT);
+        let mut x = -background.rem_euclid(tile);
+        while x < width {
+            canvas.stretch("game_bg_01_001", x, 0.0, tile, tile, Look::tinted(color));
+            x += tile;
+        }
+        draw_ground(canvas, GROUND, ground, color);
+        if let Some(runner) = &self.runner {
+            runner.draw(canvas, GROUND);
+        }
+
+        let mid = width / 2.0;
+        canvas.sprite("GJ_logo_001", mid, 270.0, Look::scaled(1.0));
+        canvas.sprite("GJ_chrSel_001", mid - 160.0, 120.0, Look::scaled(1.0));
+        canvas.sprite("GJ_lvlEdit_001", mid + 160.0, 120.0, Look::scaled(1.0));
+        self.buttons.draw(canvas);
+        canvas.sprite("exMark_001", width - 28.0, 69.0, Look::scaled(0.7));
+    }
+}
