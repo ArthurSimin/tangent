@@ -17,11 +17,12 @@ The first release.
   - dying, restarting, pausing, the ending and the results screen
   - your best run and collected coins, saved between sessions
 - Rings that pulse with the level's own music
-- Native builds for Linux, Windows and macOS
+- Downloads for Linux and Windows. It also builds from source on macOS.
 - The MIT license
 
 ### Known issues
 
+- There's no macOS download, because GitHub had no free Mac machine to build it on.
 - Only Stereo Madness can be played.
 - The ship's trail is slightly out of line.
 - The pause menu's animation doesn't match the original yet.

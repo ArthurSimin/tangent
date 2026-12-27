@@ -95,9 +95,12 @@ programs in the same folder.
 - **Linux** (`linux-x86_64.tar.gz`): run `./tangent`
 - **Windows** (`windows-x86_64.zip`): open `tangent.exe`. Windows may warn you because the program isn't
   signed.
-- **macOS** (`macos-universal.tar.gz`, Apple and Intel): run `./tangent` in Terminal. The program isn't signed
-  with an Apple certificate, so macOS may block it at first; you can allow it in System Settings, under
-  Privacy & Security.
+- **macOS**: there's no download for this version, so [build it yourself](#macos).
+
+> [!WARNING]
+> Mac downloads are sometimes missing. They're built on GitHub's Mac machines, and when none are free, GitHub
+> cancels the build before it starts. The build badge at the top can show a failure for the same reason, even
+> when nothing is wrong with Tangent.
 
 > [!NOTE]
 > Tangent is developed and played on Linux. On Windows and macOS it is built and tested automatically,
