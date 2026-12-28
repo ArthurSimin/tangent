@@ -587,7 +587,8 @@ mod tests {
         let mut kit = kit();
         kit.resize((480.0, 384.0));
         let up = 32.0;
-        tap(&mut kit, kit.tab_x(1), 189.8 + up);
+        let x = kit.tab_x(1);
+        tap(&mut kit, x, 189.8 + up);
         assert_eq!(kit.tab, 1);
         let x = kit.dot_x(1);
         tap(&mut kit, x, 25.0);
