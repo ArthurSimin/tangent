@@ -281,7 +281,7 @@ impl Launcher {
                         div()
                             .text_sm()
                             .text_color(rgb(nord::MUTED))
-                            .child(self.error.clone().unwrap_or_else(|| "Only Stereo Madness is playable for now.".into())),
+                            .child(self.error.clone().unwrap_or_else(|| "The first four levels are playable so far.".into())),
                     )
                     .child(
                         primary("play", "Play")

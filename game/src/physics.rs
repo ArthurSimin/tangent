@@ -28,11 +28,16 @@ const TIP_OVER: f64 = 46.0;
 const STEP_UP: f64 = 10.0;
 /// Half the small inner box that dies when it touches a solid block.
 const CORE: f64 = 4.5;
-/// Jumping between two blocks whose middles are this far apart (across, up)
-/// keeps the player in step: landing nudges them toward the spot they left the
-/// last block from.
-const LINKED_JUMPS: [(f64, f64); 2] = [(120.0, 30.0), (150.0, -30.0)];
+/// Jumping between two blocks whose middles are this far apart (across, and
+/// away from the floor) keeps the player in step: landing nudges them toward
+/// the spot they left the last block from.
+const LINKED_JUMPS: [(f64, f64); 3] = [(90.0, 60.0), (120.0, 30.0), (150.0, -30.0)];
 const NUDGE: f64 = 1.0;
+/// Speeds given by yellow pads and orbs.
+const PAD: f64 = 16.0;
+const ORB: f64 = 11.18;
+/// Speed toward the new floor after touching a gravity pad.
+const FLIP_PAD: f64 = 6.4;
 const SHIP_ROOM: f64 = 300.0;
 /// The ship handles differently above this upward speed.
 const SHIP_SHIFT: f64 = 1.916;
@@ -46,6 +51,15 @@ pub enum Kind {
     ShipPortal,
     CubePortal,
     Coin,
+    /// Throws the player up.
+    Pad,
+    /// Turns gravity around and throws the player to the other side.
+    FlipPad,
+    /// Lets the player jump again in the air.
+    Orb,
+    /// Sets gravity: pulling down, or up.
+    Down,
+    Up,
     /// Something in the level starts when it is hit.
     Trigger,
 }
@@ -67,13 +81,18 @@ fn hitbox(id: u32) -> Option<(Kind, f64, f64)> {
     Some(match id {
         1..=4 | 6 | 7 => (Solid, 30.0, 30.0),
         40 => (Solid, 30.0, 14.0),
-        62 | 65 => (Solid, 30.0, 16.0),
+        62 | 65 | 66 | 68 => (Solid, 30.0, 16.0),
         8 => (Hazard, 6.0, 12.0),
         9 => (Hazard, 9.0, 10.8),
         39 => (Hazard, 6.0, 5.6),
         103 => (Hazard, 4.0, 7.6),
         12 => (CubePortal, 34.0, 86.0),
         13 => (ShipPortal, 34.0, 86.0),
+        10 => (Down, 25.0, 75.0),
+        11 => (Up, 25.0, 75.0),
+        35 => (Pad, 25.0, 4.0),
+        67 => (FlipPad, 25.0, 6.0),
+        36 => (Orb, 36.0, 36.0),
         142 => (Coin, 40.0, 40.0),
         _ => return None,
     })
@@ -125,6 +144,12 @@ pub enum Event {
     BecameCube(usize),
     Coin(usize),
     Triggered(usize),
+    /// Came within reach of an orb.
+    Near(usize),
+    /// Hit a pad, or used an orb.
+    Boosted(usize),
+    /// Went through a gravity portal that changed something.
+    Turned(usize),
     Died,
 }
 
@@ -132,7 +157,12 @@ pub enum Event {
 pub struct Player {
     pub x: f64,
     pub y: f64,
+    /// Away from the side gravity pulls to.
     pub speed: f64,
+    /// Gravity pulls up instead of down.
+    pub flipped: bool,
+    /// The button went down in the air and hasn't been used on an orb yet.
+    ready: bool,
     /// Clockwise, in degrees.
     pub rotation: f64,
     pub grounded: bool,
@@ -142,6 +172,8 @@ pub struct Player {
     /// The ship's floor and ceiling.
     pub room: (f64, f64),
     touched: Vec<usize>,
+    /// Orbs come within reach of.
+    near: Vec<usize>,
     /// Height before this step.
     last_y: f64,
     /// The last block stood on: its middle, and how far right of it.
@@ -154,6 +186,8 @@ impl Default for Player {
             x: 0.0,
             y: HALF,
             speed: 0.0,
+            flipped: false,
+            ready: false,
             rotation: 0.0,
             grounded: true,
             ship: false,
@@ -161,6 +195,7 @@ impl Default for Player {
             holding: false,
             room: (0.0, f64::INFINITY),
             touched: Vec::new(),
+            near: Vec::new(),
             last_y: HALF,
             block: None,
         }
@@ -175,9 +210,16 @@ impl Player {
     /// Presses or lets go of the button, before the next step.
     pub fn hold(&mut self, down: bool, events: &mut Vec<Event>) {
         self.holding = down;
+        self.ready = down && !self.grounded;
         if down && self.grounded && !self.ship && !self.dead {
             self.jump(events);
         }
+    }
+
+    /// 1 while gravity pulls down, -1 while it pulls up. Heights times this
+    /// always grow away from the player's floor.
+    pub fn up(&self) -> f64 {
+        if self.flipped { -1.0 } else { 1.0 }
     }
 
     fn jump(&mut self, events: &mut Vec<Event>) {
@@ -203,7 +245,7 @@ impl Player {
         // The game keeps positions in single precision; the rounding adds up.
         self.x = (self.x + RUN) as f32 as f64;
         self.last_y = self.y;
-        self.y = (self.y + self.speed * RISE) as f32 as f64;
+        self.y = (self.y + self.up() * self.speed * RISE) as f32 as f64;
         self.collide(course, airborne, events);
         if self.grounded && airborne {
             events.push(Event::Landed);
@@ -237,31 +279,36 @@ impl Player {
             let rest = sides * 90.0 * self.rotation.signum();
             self.rotation = rest + (self.rotation - rest) * SETTLE;
         } else {
-            self.rotation += SPIN;
+            self.rotation += SPIN * self.up();
         }
     }
 
     fn collide(&mut self, course: &Course, airborne: bool, events: &mut Vec<Event>) {
         let (floor, ceiling) = self.room;
-        if self.y - HALF <= floor {
-            self.rest(floor + HALF);
+        for (hit, edge, below) in [
+            (self.y - HALF <= floor, floor + HALF, true),
+            (self.y + HALF >= ceiling, ceiling - HALF, false),
+        ] {
+            if hit && below != self.flipped {
+                self.rest(edge);
+            } else if hit {
+                self.y = edge;
+                self.speed = self.speed.min(0.0);
+            }
         }
-        if self.y + HALF >= ceiling {
-            self.y = ceiling - HALF;
-            self.speed = self.speed.min(0.0);
-        }
-        let mut hazard = false;
         // Of several blocks underfoot, the level's first and last ones.
         let mut under: Option<(&Hitbox, &Hitbox)> = None;
         for (index, b) in course.near(self.x) {
             let (dx, dy) = ((self.x - b.x).abs(), (self.y - b.y).abs());
             // Already set down on a neighbour of the same height.
-            let level = self.grounded && b.kind == Kind::Solid && self.y - b.y == b.half_h + HALF;
+            let level = self.grounded
+                && b.kind == Kind::Solid
+                && (self.y - b.y) * self.up() == b.half_h + HALF;
             if dx >= b.half_w + HALF || (dy >= b.half_h + HALF && !level) {
                 continue;
             }
             match b.kind {
-                Kind::Hazard => hazard = true,
+                Kind::Hazard => {}
                 Kind::Solid => {
                     if self.touch_block(b) {
                         under = Some(match under {
@@ -278,6 +325,39 @@ impl Player {
                     self.touched.push(index);
                     events.push(Event::Coin(index));
                 }
+                Kind::Orb => {
+                    if !self.near.contains(&index) {
+                        self.near.push(index);
+                        events.push(Event::Near(index));
+                    }
+                    if !(self.ready && self.holding) {
+                        continue;
+                    }
+                    self.touched.push(index);
+                    self.boost(ORB);
+                    events.push(Event::Boosted(index));
+                }
+                Kind::Pad => {
+                    self.touched.push(index);
+                    self.boost(PAD);
+                    events.push(Event::Boosted(index));
+                }
+                Kind::FlipPad => {
+                    self.touched.push(index);
+                    self.flipped = !self.flipped;
+                    self.boost(-FLIP_PAD);
+                    events.push(Event::Boosted(index));
+                }
+                Kind::Down | Kind::Up => {
+                    self.touched.push(index);
+                    if self.flipped != (b.kind == Kind::Up) {
+                        self.flipped = !self.flipped;
+                        // Keeps moving the same way at first, at half the speed.
+                        self.speed /= -2.0;
+                        self.grounded = false;
+                        events.push(Event::Turned(index));
+                    }
+                }
                 Kind::Trigger => {
                     self.touched.push(index);
                     events.push(Event::Triggered(index));
@@ -288,13 +368,26 @@ impl Player {
                 }
             }
         }
-        if let (Some((first, last)), false) = (under, self.ship) {
+        if let (Some((first, last)), false) = (under, self.ship || !self.grounded) {
             self.stand_on(first, last, airborne);
         }
+        // Landing first can lift the player clear of a spike.
+        let hazard = course.near(self.x).any(|(_, b)| {
+            b.kind == Kind::Hazard
+                && (self.x - b.x).abs() < b.half_w + HALF
+                && (self.y - b.y).abs() < b.half_h + HALF
+        });
         if hazard || self.dead {
             self.dead = true;
             events.push(Event::Died);
         }
+    }
+
+    fn boost(&mut self, speed: f64) {
+        self.speed = speed;
+        self.grounded = false;
+        self.ready = false;
+        self.block = None;
     }
 
     fn rest(&mut self, y: f64) {
@@ -305,12 +398,14 @@ impl Player {
 
     /// Returns whether the player is now resting on the block.
     fn touch_block(&mut self, b: &Hitbox) -> bool {
-        let (top, bottom) = (b.y + b.half_h, b.y - b.half_h);
-        if self.speed <= 0.0 && self.last_y - HALF >= top - STEP_UP {
-            self.rest(top + HALF);
+        // Heights counted away from the floor, whichever way gravity pulls.
+        let up = self.up();
+        let (top, bottom, last_y) = (b.y * up + b.half_h, b.y * up - b.half_h, self.last_y * up);
+        if self.speed <= 0.0 && last_y - HALF >= top - STEP_UP {
+            self.rest((top + HALF) * up);
             return true;
-        } else if self.ship && self.speed >= 0.0 && self.last_y + HALF <= bottom + STEP_UP {
-            self.y = bottom - HALF;
+        } else if self.ship && self.speed >= 0.0 && last_y + HALF <= bottom + STEP_UP {
+            self.y = (bottom - HALF) * up;
             self.speed = 0.0;
         } else if (self.x - b.x).abs() < b.half_w + CORE && (self.y - b.y).abs() < b.half_h + CORE
         {
@@ -323,7 +418,7 @@ impl Player {
     fn stand_on(&mut self, first: &Hitbox, last: &Hitbox, airborne: bool) {
         if let Some((x, y, offset)) = self.block
             && airborne
-            && LINKED_JUMPS.contains(&(last.x - x, last.y - y))
+            && LINKED_JUMPS.contains(&(last.x - x, (last.y - y) * self.up()))
         {
             self.x += (last.x + offset - self.x).clamp(-NUDGE, NUDGE);
         }
@@ -464,6 +559,54 @@ mod tests {
         let (player, events) = run(&portals, 500, None);
         assert!(!player.ship && !player.dead);
         assert_eq!(events.iter().filter(|e| matches!(e, Event::Coin(_))).count(), 1);
+    }
+
+    #[test]
+    fn pads_throw_on_touch_and_orbs_only_on_a_press() {
+        let top = |c: &Course, press| {
+            let (mut player, mut events) = (Player::default(), Vec::new());
+            let mut top = 0.0f64;
+            for step in 0..300 {
+                if press == Some(step) {
+                    player.hold(true, &mut events);
+                    player.hold(false, &mut events);
+                }
+                player.step(c, &mut events);
+                top = top.max(player.y);
+            }
+            assert!(!player.dead);
+            (top, events.iter().filter(|e| matches!(e, Event::Boosted(_))).count())
+        };
+        let (high, boosts) = top(&course(&[(35, 200.0, 2.0)]), None);
+        assert!(high > 100.0 && boosts == 1, "{high} {boosts}");
+        // An orb over the first jump's landing gives a second one in the air.
+        let orb = course(&[(36, 260.0, 60.0)]);
+        assert_eq!(top(&orb, None).1, 0);
+        let (mut player, mut events) = (Player::default(), Vec::new());
+        for step in 0..260 {
+            match step {
+                140 | 200 => player.hold(true, &mut events),
+                150 | 210 => player.hold(false, &mut events),
+                _ => {}
+            }
+            player.step(&orb, &mut events);
+        }
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Boosted(_))).count(), 1);
+    }
+
+    #[test]
+    fn gravity_portals_turn_the_world_over_and_back() {
+        // A ceiling to run on, between the two portals.
+        let mut objects = vec![(11, 200.0, 30.0)];
+        objects.extend((0..20).map(|i| (1, 200.0 + 30.0 * i as f32, 135.0)));
+        let up = course(&objects);
+        let (player, events) = run(&up, 400, None);
+        assert!(player.flipped && player.grounded && !player.dead);
+        assert_eq!(player.y, 120.0 - HALF);
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Turned(_))).count(), 1);
+        objects.push((10, 600.0, 100.0));
+        let (player, _) = run(&course(&objects), 620, None);
+        assert!(!player.flipped && player.grounded && player.y == HALF);
     }
 
     /// How far off its usual pace the player is after jumping from one row of

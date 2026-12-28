@@ -4,14 +4,28 @@ use crate::{
     assets::{Assets, Frame, PIXELS_PER_UNIT},
     audio::{Audio, Song},
     level::{Level, Object},
-    particles::{Emitter, Flow, Wave},
-    physics::{Course, Event, Player, RUN, STEPS_PER_SECOND},
-    render::{Canvas, HEIGHT, Look, PLAIN, level_view},
+    icons,
+    particles::{Emitter, Flow, Wave, draw_ribbon},
+    pause::{Facts, Pause},
+    prize::Prize,
+    physics::{Course, Event, HALF, Kind as Shape, Player, RUN, STEPS_PER_SECOND},
+    profile::{Kind, Palette, Profile, load_file, save_file},
+    render::{Canvas, HEIGHT, Look, PLAIN, view},
+    rewards::{Stats, earned, load_results},
     runner::Random,
-    scenery::{self, PRIMARY, Pose, SECONDARY},
+    scenery::{self, Pose},
     ui::{Action, Button, Buttons, bounce_out, elastic_out, ground, mix, rgb},
 };
-use std::path::PathBuf;
+
+/// The levels that can be played, with their songs. Their files are numbered
+/// from 1 in the same order.
+pub const LEVELS: [(&str, &str); 4] = [
+    ("Stereo Madness", "StereoMadness.mp3"),
+    ("Back On Track", "BackOnTrack.mp3"),
+    ("Polargeist", "Polargeist.mp3"),
+    ("Dry Out", "DryOut.mp3"),
+];
+const PRACTICE_SONG: &str = "StayInsideMe.mp3";
 
 const FONT: &str = "bigFont";
 const GOLD_FONT: &str = "goldFont";
@@ -39,11 +53,15 @@ const SHIP_ROOM: f32 = 300.0;
 /// this far before the wall.
 const WALL_AFTER: f32 = 340.0;
 const EXIT_BEFORE: f32 = 304.0;
-const EXIT_TIME: f32 = 1.02;
+const EXIT_TIME: f32 = 1.11;
 /// Seconds after the exit until the title, and until the results drop in.
-const TITLE_AT: f32 = 2.2;
-const RESULTS_AT: f32 = 3.7;
-const RESULTS_DROP: f32 = 0.6;
+const TITLE_AT: f32 = 1.84;
+const RESULTS_AT: f32 = 3.36;
+/// The title shrinks away while the board comes in.
+const TITLE_LEAVES: f32 = 0.24;
+const RESULTS_DROP: f32 = 1.0;
+/// The first coin drops this long after the board starts to.
+const COINS_AT: f32 = 0.69;
 /// Time between the beams of light from the exit, and how many there are.
 const BEAM_EVERY: f32 = 0.19;
 const BEAMS: usize = 9;
@@ -58,7 +76,8 @@ const EDGE: f32 = 70.0;
 const BACKGROUND_SIZE: f32 = 512.0 * 1.2;
 const PARALLAX: f32 = 0.1;
 const TRAIL_TIME: f32 = 0.3;
-const TRAIL_WIDTH: f32 = 8.0;
+/// The bottom of a ship's engine from its middle, where the trail comes out.
+const ENGINE: (f32, f32) = (-12.0, -9.0);
 /// Outlines of the cube left behind on the way into the exit.
 const GHOST_EVERY: f32 = 0.05;
 const GHOST_TIME: f32 = 0.4;
@@ -66,8 +85,16 @@ const GHOST_TIME: f32 = 0.4;
 const COIN_RISE: f32 = 105.0;
 const COIN_RISE_TIME: f32 = 0.42;
 const COIN_TIME: f32 = 0.75;
+/// A gravity change sends lines of light across the screen.
+const STREAKS: usize = 26;
+const STREAK_TIME: f32 = 0.36;
+const STREAK_LENGTH: f32 = 130.0;
 /// Coin and portal effects show this long after the touch.
 const EFFECT_DELAY: f32 = 0.03;
+
+const YELLOW: [f32; 3] = rgb(255, 255, 0);
+const CYAN: [f32; 3] = rgb(0, 255, 255);
+const BLUE: [f32; 3] = rgb(0, 150, 255);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Entry {
@@ -76,6 +103,7 @@ enum Entry {
     Grow,
 }
 
+#[derive(Clone, Copy)]
 struct Fade {
     now: [f32; 3],
     from: [f32; 3],
@@ -98,6 +126,7 @@ impl Fade {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Move {
     from: f32,
     to: f32,
@@ -106,6 +135,7 @@ struct Move {
 }
 
 /// The bottom left corner of the view, in units above the resting height.
+#[derive(Clone)]
 struct Camera {
     x: f32,
     y: f32,
@@ -163,7 +193,10 @@ impl Camera {
         } else {
             (self.room, self.pinned) = (None, false);
             let y = player.y as f32 + FLOOR;
-            let goal = self.y.clamp(y - middle - REACH_UP, y - middle + REACH_DOWN).max(0.0);
+            // The room ahead of a jump is kept on the side it goes to.
+            let (up, down) =
+                if player.flipped { (REACH_DOWN, REACH_UP) } else { (REACH_UP, REACH_DOWN) };
+            let goal = self.y.clamp(y - middle - up, y - middle + down).max(0.0);
             self.y += (goal - self.y) * FOLLOW;
         }
     }
@@ -191,67 +224,96 @@ enum Phase {
     Done(f32),
 }
 
-/// Best result so far, kept between sessions.
+/// Best results so far, kept between sessions.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Progress {
     pub best: u32,
+    pub practice: u32,
     pub coins: [bool; 3],
 }
 
 impl Progress {
-    fn file() -> Option<PathBuf> {
-        let dir = std::env::var_os("TANGENT_CONFIG_DIR").map(PathBuf::from).or_else(|| {
-            let base = std::env::var_os("XDG_CONFIG_HOME")
-                .or_else(|| std::env::var_os("APPDATA"))
-                .map(PathBuf::from)
-                .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-            Some(base.join("tangent"))
-        })?;
-        Some(dir.join("stereo-madness.txt"))
+    fn file(number: u32) -> String {
+        let name = LEVELS[number as usize - 1].0;
+        format!("{}.txt", name.to_lowercase().replace(' ', "-"))
     }
 
-    pub fn load() -> Self {
-        Self::file()
-            .and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|t| Self::parse(&t))
-            .unwrap_or_default()
+    pub fn load(number: u32) -> Self {
+        load_file(&Self::file(number)).and_then(|t| Self::parse(&t)).unwrap_or_default()
     }
 
+    /// The best run, the three coins, and since 1.1 the best practice run.
     fn parse(text: &str) -> Option<Self> {
         let mut words = text.split_whitespace();
         let best = words.next()?.parse::<u32>().ok()?.min(100);
-        let mut coins = words.map(|w| w == "1");
-        Some(Self { best, coins: [(); 3].map(|_| coins.next().unwrap_or(false)) })
+        let coins = [(); 3].map(|_| words.next() == Some("1"));
+        let practice = words.next().and_then(|w| w.parse::<u32>().ok()).unwrap_or(0).min(100);
+        Some(Self { best, practice, coins })
     }
 
-    fn save(&self) {
-        let Some(file) = Self::file() else { return };
-        let [a, b, c] = self.coins.map(u8::from);
-        let result = file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&file, format!("{} {a} {b} {c}\n", self.best)));
-        if let Err(e) = result {
-            eprintln!("Couldn't save progress to {}: {e}", file.display());
-        }
+    /// Orbs come with progress; the last fifth is for finishing.
+    pub fn orbs(&self, all: u32) -> u32 {
+        if self.best >= 100 { all } else { all * 4 * self.best / 500 }
     }
+
+    fn save(&self, number: u32) {
+        let [a, b, c] = self.coins.map(u8::from);
+        save_file(&Self::file(number), &format!("{} {a} {b} {c} {}\n", self.best, self.practice));
+    }
+}
+
+/// Everything needed to go on from a point in the level.
+struct Checkpoint {
+    player: Player,
+    next: usize,
+    background: Fade,
+    ground: Fade,
+    entry: Entry,
+    camera: Camera,
+    ceiling: f32,
+    time: f32,
+    taken: Vec<usize>,
+    streaking: bool,
+    ghosting: bool,
+}
+
+/// Lines of light rushing up or down the screen.
+struct Streaks {
+    age: f32,
+    up: bool,
+    color: [f32; 3],
+    /// Place across the screen, width, head start and strength.
+    lines: Vec<(f32, f32, f32, f32)>,
 }
 
 struct Effects {
     drag: Emitter,
+    /// Behind a ship, and the extra ones while it climbs.
+    sparks: Emitter,
+    thrust: Emitter,
     land: Emitter,
     explode: Emitter,
     coin: Emitter,
     glitter: Emitter,
     exit: Emitter,
-    finish: Emitter,
-    portals: Vec<(f32, f32, Emitter)>,
+    /// White, and the player's colour.
+    finish: [Emitter; 2],
+    /// Sparks around portals, pads, orbs and coins, by place in the level.
+    objects: Vec<(usize, f32, f32, Emitter)>,
 }
 
 pub struct Play {
+    number: u32,
+    profile: Profile,
+    palette: Palette,
     level: Level,
     course: Course,
     song: Option<Song>,
+    practice_song: Option<Song>,
+    practice: bool,
+    checkpoints: Vec<Checkpoint>,
+    /// Outlines of everything that can be touched, in practice.
+    show_boxes: bool,
     /// Colour and entry changes still to come, by position in `level.objects`.
     next: usize,
     player: Player,
@@ -264,6 +326,8 @@ pub struct Play {
     ceiling: f32,
     owed: f32,
     time: f32,
+    /// Seconds since this attempt began, wherever that was.
+    since_start: f32,
     clock: f32,
     pulse: f32,
     ring: usize,
@@ -275,14 +339,26 @@ pub struct Play {
     jumps: u32,
     taken: Vec<(usize, f32)>,
     pub progress: Progress,
-    paused: bool,
-    pub buttons: Buttons,
+    /// What happened since the game last collected it.
+    news: Stats,
+    finished: bool,
+    prize: Option<Prize>,
+    /// The results are out of the way, to look at the level.
+    peeking: bool,
+    menu: Option<Pause>,
+    /// On the results screen.
+    buttons: Buttons,
     width: f32,
     height: f32,
     effects: Effects,
     waves: Vec<Wave>,
     shards: Vec<Shard>,
+    streaks: Vec<Streaks>,
     trail: Vec<(f32, f32, f32)>,
+    /// The cube has a trail after a pad or an orb, until it lands.
+    streaking: bool,
+    /// The level wants outlines left behind.
+    ghosting: bool,
     /// Outlines on the way out: x, y, rotation and age.
     ghosts: Vec<(f32, f32, f32, f32)>,
     /// Portals just used, and seconds since.
@@ -294,38 +370,60 @@ pub struct Play {
 }
 
 impl Play {
-    pub fn new(assets: &Assets, shape: f32, sound: bool) -> Result<Self, String> {
-        let (width, height) = level_view(shape);
+    pub fn new(
+        assets: &Assets, number: u32, profile: &Profile, shape: f32, sound: bool,
+    ) -> Result<Self, String> {
+        let (width, height) = view(shape);
         let dir = assets.dir();
-        let level = Level::load(dir, 1)?;
-        let song = if sound {
-            Song::load(dir, "StereoMadness.mp3").map_err(|e| eprintln!("{e}")).ok()
-        } else {
-            None
-        };
+        let level = Level::load(dir, number)?;
+        let song = |file| Song::load(dir, file).map_err(|e| eprintln!("{e}")).ok();
+        let file = LEVELS.get(number as usize - 1).ok_or("This level isn't ready yet.")?.1;
+        let song = if sound { song(file) } else { None };
+        let palette = profile.palette();
+        let primary = palette.primary;
         let load = |name, color| Emitter::load(dir, name, color);
-        let mut portals = Vec::new();
-        for o in &level.objects {
-            let (name, color) = match o.id {
-                12 => ("portalEffect01", rgb(0, 255, 50)),
-                13 => ("portalEffect02", rgb(255, 0, 255)),
+        let mut objects = Vec::new();
+        for (i, o) in level.objects.iter().enumerate() {
+            let (name, color, dx) = match o.id {
+                10 => ("portalEffect01", rgb(0, 255, 255), -5.0),
+                11 => ("portalEffect02", YELLOW, -5.0),
+                12 => ("portalEffect01", rgb(0, 255, 50), -5.0),
+                13 => ("portalEffect02", rgb(255, 0, 255), -5.0),
+                35 => ("bumpEffect", YELLOW, 0.0),
+                36 => ("ringEffect", YELLOW, 0.0),
+                67 => ("bumpEffect", CYAN, 0.0),
+                142 => ("coinEffect", rgb(255, 200, 0), 0.0),
                 _ => continue,
             };
-            portals.push((o.x, o.y, load(name, color)?));
+            let dx: f32 = if o.flip_x { -dx } else { dx };
+            let (sin, cos) = (-o.rotation.to_radians()).sin_cos();
+            // Coins let go of their sparks at the bottom edge.
+            let dy = if o.id == 142 { -14.0 } else { 0.0 };
+            let emitter = load(name, color)?.aim(o.flip_x, o.flip_y, o.rotation);
+            objects.push((i, o.x + dx * cos, o.y + dx * sin + dy, emitter));
         }
         let effects = Effects {
-            drag: load("dragEffect", PRIMARY)?,
-            land: load("landEffect", PRIMARY)?,
-            explode: load("explodeEffect", mix(PRIMARY, [1.0; 3], 0.1))?,
-            coin: load("coinPickupEffect", rgb(255, 255, 0))?,
-            glitter: load("glitterEffect", PRIMARY)?.opacity(0.9, 0.1).area(width / 2.0, height / 2.0),
-            exit: load("endEffectPortal", PRIMARY)?.area(3.0, 25.0).enlarge(1.5).opacity(1.0, 0.0),
-            finish: load("levelComplete01", mix(PRIMARY, [1.0; 3], 0.5))?,
-            portals,
+            drag: load("dragEffect", primary)?,
+            sparks: load("dragEffect", rgb(255, 120, 0))?.cool(rgb(255, 0, 0)),
+            thrust: load("dragEffect", rgb(255, 190, 0))?.cool(rgb(255, 0, 0)),
+            land: load("landEffect", primary)?,
+            explode: load("explodeEffect", mix(primary, [1.0; 3], 0.1))?,
+            coin: load("coinPickupEffect", YELLOW)?,
+            glitter: load("glitterEffect", primary)?.opacity(0.9, 0.1).area(width / 2.0, height / 2.0),
+            exit: load("endEffectPortal", primary)?.area(3.0, 25.0).enlarge(1.5).opacity(1.0, 0.0),
+            finish: [load("levelComplete01", [1.0; 3])?, load("levelComplete01", primary)?],
+            objects,
         };
         let mut this = Self {
+            number,
+            profile: profile.clone(),
+            palette,
             course: Course::new(&level),
             song,
+            practice_song: None,
+            practice: false,
+            checkpoints: Vec::new(),
+            show_boxes: false,
             next: 0,
             player: Player::default(),
             phase: Phase::Running,
@@ -336,6 +434,7 @@ impl Play {
             ceiling: 0.0,
             owed: 0.0,
             time: 0.0,
+            since_start: 0.0,
             clock: 0.0,
             pulse: 0.1,
             ring: 0,
@@ -344,15 +443,22 @@ impl Play {
             label: 0.0,
             jumps: 0,
             taken: Vec::new(),
-            progress: Progress::load(),
-            paused: false,
+            progress: Progress::load(number),
+            news: Stats::default(),
+            finished: false,
+            prize: None,
+            peeking: false,
+            menu: None,
             buttons: Buttons::default(),
             width,
             height,
             effects,
             waves: Vec::new(),
             shards: Vec::new(),
+            streaks: Vec::new(),
             trail: Vec::new(),
+            streaking: false,
+            ghosting: false,
             ghosts: Vec::new(),
             lit: Vec::new(),
             beams: Vec::new(),
@@ -385,31 +491,52 @@ impl Play {
         self.owed = 0.0;
         self.time = 0.0;
         self.attempt += 1;
+        self.news.attempts += 1;
+        (self.prize, self.peeking) = (None, false);
         self.ring = (self.random.unit() * 3.0) as usize;
         self.taken.clear();
         self.waves.clear();
         self.shards.clear();
+        self.streaks.clear();
         self.trail.clear();
         self.ghosts.clear();
         self.lit.clear();
+        (self.streaking, self.ghosting) = (false, false);
         self.beams.clear();
         let e = &mut self.effects;
         for emitter in [
-            &mut e.drag, &mut e.land, &mut e.explode, &mut e.coin, &mut e.glitter, &mut e.exit,
-            &mut e.finish,
+            &mut e.sparks, &mut e.thrust, &mut e.drag, &mut e.land, &mut e.explode, &mut e.coin, &mut e.glitter, &mut e.exit,
         ] {
             emitter.clear();
         }
+        e.finish.iter_mut().for_each(Emitter::clear);
+        if let Some(from) = self.checkpoints.last() {
+            self.player = from.player.clone();
+            self.player.holding = holding;
+            self.next = from.next;
+            (self.background, self.ground) = (from.background, from.ground);
+            self.entry = from.entry;
+            self.camera = from.camera.clone();
+            (self.camera.width, self.camera.height) = (self.width, self.height);
+            self.ceiling = from.ceiling;
+            self.time = from.time;
+            self.taken = from.taken.iter().map(|&i| (i, COIN_TIME)).collect();
+            (self.streaking, self.ghosting) = (from.streaking, from.ghosting);
+            self.effects.glitter.run(self.player.ship);
+            self.label = self.camera.x + self.width / 2.0;
+        }
+        self.since_start = 0.0;
         if !entrance {
             for i in 0..3 {
                 self.waves.push(Wave {
-                    from: 70.0, time: 0.31, age: i as f32 * -0.095, color: PRIMARY, ring: true,
+                    from: 70.0, time: 0.31, age: i as f32 * -0.095, color: self.palette.primary, ring: true,
                     flow: Flow::Gathering, follows: true, ..Wave::default()
                 });
             }
         }
-        if let (Some(audio), Some(song)) = (audio, &self.song) {
-            audio.play_song(song);
+        // Practice has its own song, which doesn't start over.
+        if let (Some(audio), Some(song), false) = (audio, &self.song, self.practice) {
+            audio.play_song(song, false);
         }
     }
 
@@ -417,7 +544,7 @@ impl Play {
     pub fn begin(&self, audio: Option<&mut Audio>) {
         if let (Some(audio), Some(song)) = (audio, &self.song) {
             audio.stop_menu();
-            audio.play_song(song);
+            audio.play_song(song, false);
         }
     }
 
@@ -427,7 +554,7 @@ impl Play {
     }
 
     pub fn resize(&mut self, shape: f32) {
-        (self.width, self.height) = level_view(shape);
+        (self.width, self.height) = view(shape);
         (self.camera.width, self.camera.height) = (self.width, self.height);
         self.lay_out();
     }
@@ -436,50 +563,161 @@ impl Play {
         let mid = self.width / 2.0;
         let lift = (self.height - HEIGHT) / 2.0;
         self.buttons = Buttons::default();
-        if self.paused {
-            self.buttons.list = vec![
-                Button::new("GJ_replayBtn_001", mid - 80.0, 130.0 + lift, 1.0, Action::Retry),
-                Button::new("GJ_playBtn2_001", mid, 130.0 + lift, 1.0, Action::Resume),
-                Button::new("GJ_menuBtn_001", mid + 80.0, 130.0 + lift, 1.0, Action::OpenLevels),
-            ];
-        } else if matches!(self.phase, Phase::Done(t) if t >= RESULTS_AT + RESULTS_DROP) {
-            self.buttons.list = vec![
-                Button::new("GJ_replayBtn_001", mid - 100.0, 38.5 + lift, 1.0, Action::Retry),
-                Button::new("GJ_menuBtn_001", mid + 100.0, 38.5 + lift, 1.0, Action::OpenLevels),
-            ];
+        if self.menu.is_some() {
+            self.open_menu();
         }
+        if matches!(self.phase, Phase::Done(t) if t >= RESULTS_AT) {
+            let corner = (self.width - 17.0, self.height - 15.2);
+            let hide = Button::new("hideBtn_001", corner.0, corner.1, 1.0, Action::Peek);
+            self.buttons.list = vec![hide];
+            if !self.peeking {
+                self.buttons.list.extend([
+                    Button::new("GJ_replayBtn_001", mid - 100.0, 38.5 + lift, 1.0, Action::RetryAll),
+                    Button::new("GJ_menuBtn_001", mid + 100.0, 38.5 + lift, 1.0, Action::OpenLevels),
+                    Button::new("sideBtn_death_001", mid - 82.0, 198.0 + lift, 0.88, Action::Locked),
+                ]);
+            }
+        }
+    }
+
+    fn open_menu(&mut self) {
+        self.menu = Some(Pause::new(self.view(), self.practice, &self.profile));
     }
 
     pub fn set_paused(&mut self, paused: bool, audio: Option<&mut Audio>) {
         if matches!(self.phase, Phase::Done(_)) {
             return;
         }
-        self.paused = paused;
-        self.lay_out();
         if paused {
             self.press(false);
+            self.open_menu();
+        } else {
+            self.menu = None;
         }
         if let Some(audio) = audio {
             audio.pause_song(paused);
         }
     }
 
+    /// Jumps, attempts and close calls since the last time, and whether the
+    /// level was finished.
+    pub fn take_news(&mut self) -> (Stats, bool) {
+        (std::mem::take(&mut self.news), std::mem::take(&mut self.finished))
+    }
+
     pub fn paused(&self) -> bool {
-        self.paused
+        self.menu.is_some()
     }
 
     /// Whether clicks go to buttons instead of the player.
     pub fn in_menu(&self) -> bool {
-        self.paused || matches!(self.phase, Phase::Done(_))
+        self.paused() || matches!(self.phase, Phase::Done(_))
     }
 
+    pub fn peek(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.peek();
+        } else if matches!(self.phase, Phase::Done(_)) {
+            self.peeking = !self.peeking;
+            self.lay_out();
+        }
+    }
+
+    pub fn point_down(&mut self, assets: &Assets, x: f32, y: f32) {
+        match &mut self.menu {
+            Some(menu) => menu.press(assets, x, y),
+            None => {
+                self.buttons.press(assets, x, y);
+            }
+        }
+    }
+
+    /// Returns the volumes of music and sounds if they changed.
+    pub fn point(&mut self, assets: &Assets, x: f32, y: f32) -> Option<(f32, f32)> {
+        match &mut self.menu {
+            Some(menu) => {
+                menu.drag(assets, x, y).then(|| (menu.music.value, menu.sound.value))
+            }
+            None => {
+                self.buttons.drag(assets, x, y);
+                None
+            }
+        }
+    }
+
+    pub fn point_up(&mut self) -> Action {
+        match &mut self.menu {
+            Some(menu) => menu.release(),
+            None => self.buttons.release(),
+        }
+    }
+
+    pub fn set_volumes(&mut self, music: f32, sound: f32) {
+        (self.profile.music, self.profile.sound) = (music, sound);
+    }
+
+    /// Starts over, or from the last checkpoint in practice.
     pub fn retry(&mut self, audio: Option<&mut Audio>) {
-        self.paused = false;
+        let mut audio = audio;
+        self.menu = None;
         if matches!(self.phase, Phase::Done(_)) {
             (self.attempt, self.jumps, self.clock) = (0, 0, 0.0);
         }
-        self.restart(audio);
+        self.restart(audio.as_deref_mut());
+        if let (Some(audio), true) = (audio, self.practice) {
+            audio.pause_song(false);
+        }
         self.lay_out();
+    }
+
+    pub fn retry_all(&mut self, audio: Option<&mut Audio>) {
+        self.checkpoints.clear();
+        self.retry(audio);
+    }
+
+    /// Switches practice mode on or off, starting over either way.
+    pub fn toggle_practice(&mut self, assets: &Assets, mut audio: Option<&mut Audio>) {
+        self.practice = !self.practice;
+        self.show_boxes = false;
+        if self.practice && audio.is_some() && self.practice_song.is_none() {
+            self.practice_song =
+                Song::load(assets.dir(), PRACTICE_SONG).map_err(|e| eprintln!("{e}")).ok();
+        }
+        if let (true, Some(audio), Some(song)) =
+            (self.practice, audio.as_deref_mut(), &self.practice_song)
+        {
+            audio.play_song(song, true);
+        }
+        self.retry_all(audio);
+    }
+
+    pub fn place_checkpoint(&mut self) {
+        if !self.practice || !matches!(self.phase, Phase::Running) || self.paused() {
+            return;
+        }
+        self.checkpoints.push(Checkpoint {
+            player: self.player.clone(),
+            next: self.next,
+            background: self.background,
+            ground: self.ground,
+            entry: self.entry,
+            camera: self.camera.clone(),
+            ceiling: self.ceiling,
+            time: self.time,
+            taken: self.taken.iter().map(|t| t.0).collect(),
+            streaking: self.streaking,
+            ghosting: self.ghosting,
+        });
+    }
+
+    pub fn remove_checkpoint(&mut self) {
+        if !self.paused() {
+            self.checkpoints.pop();
+        }
+    }
+
+    pub fn toggle_boxes(&mut self) {
+        self.show_boxes = self.practice && !self.show_boxes;
     }
 
     pub fn press(&mut self, down: bool) {
@@ -493,7 +731,8 @@ impl Play {
 
     pub fn update(&mut self, assets: &Assets, dt: f32, mut audio: Option<&mut Audio>) {
         self.buttons.update(dt);
-        if self.paused {
+        if let Some(menu) = &mut self.menu {
+            menu.buttons.update(dt);
             return;
         }
         match &mut self.phase {
@@ -529,6 +768,16 @@ impl Play {
                 let now = *since;
                 self.time += dt;
                 self.celebrate(before, now);
+                if now > RESULTS_AT + COINS_AT
+                    && let Some(prize) = &mut self.prize
+                {
+                    let mut sound = |name: &str| {
+                        if let Some(audio) = &audio {
+                            audio.play_sound(assets.dir(), name);
+                        }
+                    };
+                    prize.update(dt, self.width / 2.0, &mut self.random, &mut sound);
+                }
             }
         }
         self.animate(dt);
@@ -549,6 +798,8 @@ impl Play {
                 (22, _) => self.entry = Entry::Fade,
                 (23, _) => self.entry = Entry::Rise,
                 (27, _) => self.entry = Entry::Grow,
+                (32, _) => self.ghosting = true,
+                (33, _) => self.ghosting = false,
                 _ => {}
             }
         }
@@ -559,11 +810,18 @@ impl Play {
 
         for event in std::mem::take(&mut self.events) {
             match event {
-                Event::Jumped => self.jumps += 1,
-                Event::Landed if !self.player.ship => self.effects.land.burst(),
+                Event::Jumped => {
+                    self.jumps += 1;
+                    self.news.jumps += 1;
+                }
+                Event::Landed if !self.player.ship => {
+                    self.effects.land.burst();
+                    self.streaking = false;
+                }
                 Event::Landed => {}
                 Event::BecameShip(i) => {
                     self.effects.glitter.run(true);
+                    self.streaking = false;
                     self.lit.push((i, 0.0));
                     if !flying {
                         let b = self.course.boxes[i];
@@ -594,6 +852,43 @@ impl Play {
                         audio.play_sound(assets.dir(), "gold02.ogg");
                     }
                 }
+                Event::Near(i) => {
+                    let b = self.course.boxes[i];
+                    self.waves.push(Wave {
+                        x: b.x as f32, y: b.y as f32, from: 10.0, to: 55.0, time: 0.4,
+                        opacity: 0.5, ring: true, ..Wave::default()
+                    });
+                }
+                Event::Boosted(i) => {
+                    self.streaking = true;
+                    let b = self.course.boxes[i];
+                    let wave = || Wave { x: b.x as f32, y: b.y as f32, ..Wave::default() };
+                    self.waves.push(match b.id {
+                        36 => {
+                            self.lit.push((i, 0.0));
+                            Wave {
+                                from: 35.0, time: 0.4, flow: Flow::Gathering, color: YELLOW,
+                                behind: true, ..wave()
+                            }
+                        }
+                        67 => Wave { from: 14.0, to: 45.0, time: 0.3, opacity: 0.6, color: CYAN, behind: true, ..wave() },
+                        _ => Wave { from: 14.0, to: 45.0, time: 0.3, opacity: 0.6, color: YELLOW, behind: true, ..wave() },
+                    });
+                    if b.id == 67 {
+                        self.rush();
+                    }
+                }
+                Event::Turned(i) => {
+                    self.streaking = true;
+                    self.lit.push((i, 0.0));
+                    let b = self.course.boxes[i];
+                    self.waves.push(Wave {
+                        x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
+                        color: if b.id == 10 { BLUE } else { YELLOW }, opacity: 0.6,
+                        behind: true, age: -EFFECT_DELAY, ..Wave::default()
+                    });
+                    self.rush();
+                }
                 Event::Triggered(i) => {
                     let (b, objects) = (self.course.boxes[i], &self.level.objects);
                     let hit = |o: &&Object| o.touch && o.id == b.id && o.order == b.order;
@@ -613,6 +908,17 @@ impl Play {
         }
     }
 
+    /// Lines of light in the direction gravity now pulls.
+    fn rush(&mut self) {
+        let up = self.player.flipped;
+        let mut unit = || self.random.unit();
+        let lines = (0..STREAKS)
+            .map(|_| (unit(), 1.2 + 2.6 * unit(), 0.05 * unit(), 0.15 + 0.35 * unit()))
+            .collect();
+        let color = if up { YELLOW } else { rgb(60, 200, 255) };
+        self.streaks.push(Streaks { age: 0.0, up, color, lines });
+    }
+
     pub fn percent(&self) -> u32 {
         let end = self.wall() - EXIT_BEFORE;
         ((self.player.x as f32 / end * 100.0) as u32).min(99)
@@ -620,29 +926,41 @@ impl Play {
 
     fn die(&mut self, assets: &Assets, audio: Option<&mut Audio>) {
         let percent = self.percent();
-        let best = percent > self.progress.best;
-        if best {
-            self.progress.best = percent;
-            self.progress.save();
+        let record =
+            if self.practice { &mut self.progress.practice } else { &mut self.progress.best };
+        self.news.close_call |= percent > 95 && !self.practice;
+        // Practice keeps its best quietly.
+        let best = percent > *record && !self.practice;
+        if percent > *record {
+            *record = percent;
+            self.progress.save(self.number);
         }
         self.phase = Phase::Dead(0.0, best);
-        self.effects.drag.run(false);
+        for e in [&mut self.effects.drag, &mut self.effects.sparks, &mut self.effects.thrust] {
+            e.run(false);
+        }
         self.effects.explode.burst();
-        self.shatter(assets);
-        self.waves.push(Wave {
-            x: self.player.x as f32, y: self.player.y as f32, from: 10.0, to: 70.0, time: 0.5,
-            opacity: 0.6, color: PRIMARY, ..Wave::default()
-        });
+        if self.profile.explode {
+            self.shatter(assets);
+        }
+        if self.profile.death == 1 {
+            self.waves.push(Wave {
+                x: self.player.x as f32, y: self.player.y as f32, from: 10.0, to: 70.0, time: 0.5,
+                opacity: 0.6, color: self.palette.primary, ..Wave::default()
+            });
+        }
         if let Some(audio) = audio {
-            audio.stop_song();
+            if !self.practice {
+                audio.stop_song();
+            }
             audio.play_sound(assets.dir(), "explode_11.ogg");
         }
     }
 
     /// Cuts the icon into uneven pieces and throws them.
     fn shatter(&mut self, assets: &Assets) {
-        let icon = if self.player.ship { "ship_01" } else { "player_01" };
-        let layers = [("_2_001", SECONDARY), ("_001", PRIMARY)]
+        let icon = self.profile.icon(self.shape());
+        let layers = [("_2_001", self.palette.secondary), ("_001", self.palette.primary)]
             .map(|(part, color)| (assets.frame(&format!("{icon}{part}")), color));
         let half = if self.player.ship { (19.0, 12.0) } else { (15.5, 15.5) };
         let mut cuts = |half: f32| {
@@ -684,21 +1002,39 @@ impl Play {
         }
     }
 
-    fn finish(&mut self, assets: &Assets, audio: Option<&mut Audio>) {
-        for (index, _) in &self.taken {
-            let coins = self.course.boxes.iter().enumerate().filter(|(_, b)| b.id == 142);
-            if let Some(n) = coins.map(|(i, _)| i).position(|i| i == *index)
-                && let Some(coin) = self.progress.coins.get_mut(n)
-            {
-                *coin = true;
-            }
+    /// What the player is right now.
+    fn shape(&self) -> Kind {
+        if self.player.ship { self.profile.flyer() } else { Kind::Cube }
+    }
+
+    /// The coins collected before or on this attempt.
+    fn coins(&self) -> [bool; 3] {
+        let mut coins = self.progress.coins;
+        let all = self.course.boxes.iter().enumerate().filter(|(_, b)| b.id == 142);
+        for (coin, (i, _)) in coins.iter_mut().zip(all) {
+            *coin |= self.taken.iter().any(|t| t.0 == i);
         }
-        self.progress.best = 100;
-        self.progress.save();
+        coins
+    }
+
+    fn finish(&mut self, assets: &Assets, audio: Option<&mut Audio>) {
+        let before = earned(&load_results());
+        let old = self.progress.coins;
+        if self.practice {
+            self.progress.practice = 100;
+        } else {
+            self.progress.best = 100;
+            self.progress.coins = self.coins();
+        }
+        self.progress.save(self.number);
+        self.finished = true;
+        let after = earned(&load_results());
+        let coins = self.progress.coins;
+        self.prize = Some(Prize::new(old, coins, [before[0], before[2]], [after[0], after[2]]));
         self.phase = Phase::Done(0.0);
         self.effects.glitter.run(false);
         let (x, y) = self.exit();
-        let wave = || Wave { x, y, color: PRIMARY, ..Wave::default() };
+        let wave = || Wave { x, y, color: self.palette.primary, ..Wave::default() };
         self.waves.push(Wave { from: 45.0, to: 200.0, time: 0.5, ..wave() });
         for i in 0..6 {
             self.waves.push(Wave {
@@ -728,7 +1064,7 @@ impl Play {
 
     /// A burst of light with thin rings running ahead of it.
     fn flash(&mut self, x: f32, y: f32, size: f32) {
-        let color = PRIMARY;
+        let color = self.palette.primary;
         self.waves.push(Wave {
             x, y, from: 10.0, to: size, time: 0.6, opacity: 0.7, color, ..Wave::default()
         });
@@ -744,8 +1080,10 @@ impl Play {
     fn celebrate(&mut self, before: f32, now: f32) {
         let passed = |at: f32| before < at && now >= at;
         let (left, bottom) = (self.camera.x, self.camera.y - FLOOR);
+        if passed(TITLE_AT - 0.06) {
+            self.effects.finish.iter_mut().for_each(Emitter::burst);
+        }
         if passed(TITLE_AT) {
-            self.effects.finish.burst();
             self.flash(left + self.width / 2.0, bottom + self.height / 2.0 + 20.0, 200.0);
         }
         // Small fireworks around the title.
@@ -754,12 +1092,12 @@ impl Play {
         if passed(next) && now > TITLE_AT && now < RESULTS_AT + 0.3 {
             let x = left + self.width * (0.15 + 0.7 * self.random.unit());
             let y = bottom + self.height * (0.2 + 0.6 * self.random.unit());
-            let color = [PRIMARY, SECONDARY, [1.0; 3]][(self.random.unit() * 3.0) as usize % 3];
+            let color = [self.palette.primary, self.palette.secondary, [1.0; 3]][(self.random.unit() * 3.0) as usize % 3];
             self.waves.push(Wave {
                 x, y, from: 8.0, to: 45.0, time: 0.5, opacity: 0.8, color, ..Wave::default()
             });
         }
-        if passed(RESULTS_AT + RESULTS_DROP) {
+        if passed(RESULTS_AT) {
             self.lay_out();
         }
     }
@@ -786,6 +1124,7 @@ impl Play {
 
     /// Everything that only matters for looks.
     fn animate(&mut self, dt: f32) {
+        self.since_start += dt;
         self.pulse = self.song.as_ref().map_or(0.5, |s| s.beat(self.time));
         for (_, age) in &mut self.taken {
             *age += dt;
@@ -803,10 +1142,24 @@ impl Play {
 
         let r = &mut self.random;
         let e = &mut self.effects;
-        e.drag.run(running && (self.player.grounded || flying));
-        let foot = if flying { (x - 14.0, y - 5.0) } else { (x - 10.0, y - 13.0) };
-        e.drag.update(dt, foot.0, foot.1, r);
-        e.land.update(dt, x, y - 15.0, r);
+        e.drag.run(running && self.player.grounded);
+        e.sparks.run(running && flying);
+        e.thrust.run(running && flying && self.player.holding);
+        let up = self.player.up() as f32;
+        e.drag.upside_down = self.player.flipped;
+        e.land.upside_down = self.player.flipped;
+        e.sparks.upside_down = self.player.flipped;
+        e.thrust.upside_down = self.player.flipped;
+        e.drag.update(dt, x - 10.0, y - 13.0 * up, r);
+        // The bottom of the ship's engine, where the trail starts as well.
+        let (sin, cos) = (-turn.to_radians()).sin_cos();
+        let engine = |(dx, dy): (f32, f32)| {
+            (x + dx * cos - dy * up * sin, y + dx * sin + dy * up * cos)
+        };
+        let from = engine(ENGINE);
+        e.sparks.update(dt, from.0, from.1, r);
+        e.thrust.update(dt, from.0, from.1, r);
+        e.land.update(dt, x, y - 15.0 * up, r);
         e.explode.update(dt, x, y, r);
         if let Some((i, _)) = self.taken.last() {
             let b = self.course.boxes[*i];
@@ -814,14 +1167,27 @@ impl Play {
         }
         let middle = (self.camera.x + self.width / 2.0, self.camera.y - FLOOR + self.height / 2.0);
         e.glitter.update(dt, middle.0, middle.1, r);
-        e.finish.update(dt, middle.0, middle.1 + 40.0, r);
+        for finish in &mut e.finish {
+            finish.update(dt, middle.0, middle.1 + 40.0, r);
+        }
         let wall = self.level.objects.last().map_or(0.0, |o| o.x) + WALL_AFTER;
         e.exit.run(wall - self.camera.x < self.width + 100.0);
         e.exit.update(dt, wall, middle.1, r);
-        for (px, py, emitter) in &mut e.portals {
-            emitter.run((*px - middle.0).abs() < self.width);
-            emitter.update(dt, *px - 5.0, *py, r);
+        for (i, px, py, emitter) in &mut e.objects {
+            let near = (*px - middle.0).abs() < self.width * 0.6;
+            let o = &self.level.objects[*i];
+            let gone = o.id == 142
+                && self.taken.iter().any(|t| {
+                    let b = &self.course.boxes[t.0];
+                    b.x as f32 == o.x && b.y as f32 == o.y
+                });
+            emitter.run(near && !gone);
+            emitter.update(dt, *px, *py, r);
         }
+        for s in &mut self.streaks {
+            s.age += dt;
+        }
+        self.streaks.retain(|s| s.age < STREAK_TIME + 0.1);
 
         for (_, _, age) in &mut self.trail {
             *age += dt;
@@ -829,14 +1195,17 @@ impl Play {
         self.trail.retain(|t| t.2 < TRAIL_TIME);
         let leaving = if let Phase::Leaving(since) = self.phase { Some(since) } else { None };
         if flying && (running || leaving.is_some()) {
-            let (sin, cos) = (-turn.to_radians()).sin_cos();
-            self.trail.push((x - 12.0 * cos + 3.0 * sin, y - 12.0 * sin - 3.0 * cos, 0.0));
+            let from = engine(ENGINE);
+            self.trail.push((from.0, from.1, 0.0));
+        } else if self.streaking && running {
+            self.trail.push((x, y, 0.0));
         }
         for g in &mut self.ghosts {
             g.3 += dt;
         }
         self.ghosts.retain(|g| g.3 < GHOST_TIME);
-        if leaving.is_some_and(|t| (t / GHOST_EVERY) as u32 != ((t - dt) / GHOST_EVERY) as u32) {
+        let ghosts = leaving.or((self.ghosting && running).then_some(self.time));
+        if ghosts.is_some_and(|t| (t / GHOST_EVERY) as u32 != ((t - dt) / GHOST_EVERY) as u32) {
             self.ghosts.push((x, y, turn, 0.0));
         }
         self.waves.retain_mut(|w| {
@@ -887,11 +1256,19 @@ impl Play {
         for &(layer, i) in &order[..split] {
             self.draw_object(canvas, layer, i, ox, oy);
         }
-        for (_, _, emitter) in &self.effects.portals {
+        for (.., emitter) in &self.effects.objects {
             emitter.draw(canvas, ox, oy, true);
         }
+        for c in &self.checkpoints {
+            let x = c.player.x as f32 + ox;
+            let seen = (x.min(canvas.width - x) / EDGE).clamp(0.0, 1.0);
+            let y = c.player.y as f32 + oy;
+            canvas.sprite("checkpoint_01_001", x, y, PLAIN.opacity(seen));
+        }
         self.effects.glitter.draw(canvas, ox, oy, true);
-        self.effects.drag.draw(canvas, ox, oy, true);
+        for e in [&self.effects.drag, &self.effects.sparks, &self.effects.thrust] {
+            e.draw(canvas, ox, oy, true);
+        }
         self.draw_trail(canvas, ox, oy);
         self.draw_player(canvas, ox, oy);
         for &(index, age) in &self.taken {
@@ -906,6 +1283,13 @@ impl Play {
             wave.draw(canvas, ox, oy);
         }
         self.draw_shards(canvas, ox, oy);
+        if let Phase::Dead(since, _) = self.phase
+            && self.profile.death > 1
+            && let Some(name) = death_frame(canvas.assets, self.profile.death, since)
+        {
+            let at = (self.player.x as f32 + ox, self.player.y as f32 + oy);
+            canvas.sprite(&name, at.0, at.1, Look { additive: true, ..PLAIN });
+        }
         for emitter in [&self.effects.land, &self.effects.explode] {
             emitter.draw(canvas, ox, oy, true);
         }
@@ -918,7 +1302,16 @@ impl Play {
         }
         let label = format!("Attempt {}", self.attempt);
         canvas.text(FONT, &label, self.label + ox, self.height / 2.0 + 82.5 - cy, 1.0, PLAIN);
-        self.effects.finish.draw(canvas, ox, oy, false);
+        for finish in &self.effects.finish {
+            finish.draw(canvas, ox, oy, true);
+        }
+        self.draw_streaks(canvas);
+        if self.show_boxes {
+            self.draw_boxes(canvas, ox, oy);
+        }
+        if self.practice {
+            self.draw_practice(canvas);
+        }
         self.draw_messages(canvas);
     }
 
@@ -965,40 +1358,95 @@ impl Play {
         let flash = self.lit.iter().find(|(i, _)| self.is_box(*i, o)).map_or(0.0, |(_, age)| {
             (age / 0.07).min((0.45 - age) / 0.35).clamp(0.0, 1.0)
         });
-        let pose = Pose { x, y, scale, opacity, pulse: self.pulse, ring: self.ring, time: self.time, flash };
+        let pose = Pose {
+            x, y, scale, opacity, pulse: self.pulse, ring: self.ring, time: self.time, flash,
+            palette: self.palette,
+        };
         scenery::draw(canvas, o, layer, &pose);
+    }
+
+    fn draw_streaks(&self, canvas: &mut Canvas) {
+        for s in &self.streaks {
+            for &(at, width, head, strength) in &s.lines {
+                let t = (s.age - 0.05 + head) / STREAK_TIME;
+                if !(0.0..1.0).contains(&t) {
+                    continue;
+                }
+                let x = at * canvas.width;
+                let front = t * (self.height + STREAK_LENGTH);
+                let place = |y: f32| if s.up { y } else { self.height - y };
+                // Brightest in the middle, fading toward both ends.
+                const PARTS: usize = 10;
+                for i in 0..PARTS {
+                    let part = |i: usize| place(front - STREAK_LENGTH * i as f32 / PARTS as f32);
+                    let bright = ((i as f32 + 0.5) / PARTS as f32 * std::f32::consts::PI).sin();
+                    let look = Look { additive: true, ..Look::tinted(s.color) }
+                        .opacity(strength * bright * (1.0 - t * 0.5));
+                    let (a, b) = (part(i), part(i + 1));
+                    canvas.shape([(x, a), (x + width, a), (x + width, b), (x, b)], look);
+                }
+            }
+        }
+    }
+
+    fn draw_boxes(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
+        let mut frame = |x: f32, y: f32, w: f32, h: f32, color: [f32; 3]| {
+            const LINE: f32 = 0.8;
+            let look = Look::tinted(color);
+            let (l, r, b, t) = (x - w, x + w, y - h, y + h);
+            let mut bar = |l: f32, r: f32, b: f32, t: f32| {
+                canvas.shape([(l, t), (r, t), (r, b), (l, b)], look)
+            };
+            bar(l, r, t - LINE, t);
+            bar(l, r, b, b + LINE);
+            bar(l, l + LINE, b, t);
+            bar(r - LINE, r, b, t);
+        };
+        for b in &self.course.boxes {
+            let x = b.x as f32 + ox;
+            if x < -60.0 || x > self.width + 60.0 {
+                continue;
+            }
+            let color = match b.kind {
+                Shape::Solid => rgb(0, 60, 255),
+                Shape::Hazard => rgb(255, 0, 0),
+                Shape::Trigger => continue,
+                _ => rgb(0, 255, 0),
+            };
+            frame(x, b.y as f32 + oy, b.half_w as f32, b.half_h as f32, color);
+        }
+        let (x, y) = (self.player.x as f32 + ox, self.player.y as f32 + oy);
+        frame(x, y, HALF as f32, HALF as f32, rgb(255, 0, 0));
+        frame(x, y, 4.5, 4.5, rgb(0, 60, 255));
+    }
+
+    /// The boxes that say which keys place and remove checkpoints.
+    fn draw_practice(&self, canvas: &mut Canvas) {
+        let mid = canvas.width / 2.0;
+        for (sprite, key, dx) in
+            [("GJ_checkpointBtn_001", "Z", -28.1), ("GJ_removeCheckBtn_001", "X", 41.2)]
+        {
+            canvas.sprite(sprite, mid + dx, 40.0, PLAIN);
+            canvas.text(FONT, key, mid + dx, 13.0, 0.55, PLAIN);
+        }
     }
 
     fn draw_trail(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
         for &(x, y, turn, age) in &self.ghosts {
             let look = Look { rotation: turn, additive: true, ..Look::scaled(0.55) };
-            let look = Look { color: PRIMARY, ..look }.opacity(0.6 * (1.0 - age / GHOST_TIME));
+            let look = Look { color: self.palette.primary, ..look }.opacity(0.6 * (1.0 - age / GHOST_TIME));
             let (sin, cos) = (-turn.to_radians()).sin_cos();
-            canvas.sprite("player_01_001", x + ox - 5.0 * sin, y + oy + 5.0 * cos, look);
-        }
-        // The two edges of the ribbon at each point, square to its direction.
-        let edges: Vec<_> = (0..self.trail.len())
-            .map(|i| {
-                let (x, y, _) = self.trail[i];
-                let a = self.trail[i.saturating_sub(1)];
-                let b = self.trail[(i + 1).min(self.trail.len() - 1)];
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let k = TRAIL_WIDTH / 2.0 / dx.hypot(dy).max(0.001);
-                ((x + ox - dy * k, y + oy + dx * k), (x + ox + dy * k, y + oy - dx * k))
-            })
-            .collect();
-        for (pair, point) in edges.windows(2).zip(&self.trail) {
-            let look = Look { additive: true, ..Look::tinted(SECONDARY) }
-                .opacity((1.0 - point.2 / TRAIL_TIME) * 0.17);
-            // Three widths on top of each other make the sides soft.
-            for k in [0.0, 0.12, 0.24] {
-                let inner = |a: (f32, f32), b: (f32, f32)| {
-                    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
-                };
-                let [(a, b), (c, d)] = [pair[0], pair[1]];
-                canvas.shape([inner(a, b), inner(c, d), inner(d, c), inner(b, a)], look);
+            let icon = format!("{}_001", self.profile.icon(Kind::Cube));
+            if self.player.ship {
+                canvas.sprite(&icon, x + ox - 5.0 * sin, y + oy + 5.0 * cos, look);
+            } else {
+                canvas.sprite(&icon, x + ox, y + oy, Look { scale: (1.0, 1.0), ..look });
             }
         }
+        // The rainbow and the flames have colours of their own.
+        let color =
+            if matches!(self.profile.trail, 2 | 7) { [1.0; 3] } else { self.palette.secondary };
+        draw_ribbon(canvas, &self.trail, TRAIL_TIME, self.profile.trail, color, (ox, oy));
     }
 
     fn draw_player(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
@@ -1006,28 +1454,53 @@ impl Play {
         let (x, y) = (x + ox, y + oy);
         match self.phase {
             Phase::Running => {
-                let odd = (self.time / BLINK) as u32 % 2 == 1;
-                if self.attempt > 1 && self.time < BLINKS && odd {
+                let odd = (self.since_start / BLINK) as u32 % 2 == 1;
+                if self.attempt > 1 && self.since_start < BLINKS && odd {
                     return;
                 }
             }
             Phase::Leaving(_) => {}
             Phase::Dead(..) | Phase::Done(_) => return,
         }
-        let icon = |canvas: &mut Canvas, name: &str, dy: f32, size: f32| {
-            let a = -turn.to_radians();
-            let (px, py) = (x - dy * a.sin(), y + dy * a.cos());
-            for (part, color) in [("_2_001", SECONDARY), ("_001", PRIMARY)] {
-                let look = Look { rotation: turn, color, ..Look::scaled(size) };
-                canvas.sprite(&format!("{name}{part}"), px, py, look);
-            }
+        let up = self.player.up() as f32;
+        let icon = |canvas: &mut Canvas, kind: Kind, dx: f32, dy: f32, size: f32| {
+            let (sin, cos) = (-turn.to_radians()).sin_cos();
+            let (px, py) = (x + dx * cos - dy * sin, y + dx * sin + dy * cos);
+            let look = Look { scale: (size, size * up), rotation: turn, ..PLAIN };
+            icons::draw(
+                canvas, kind, self.profile.icons[kind as usize], px, py, look, &self.palette,
+            );
         };
-        if self.player.ship {
-            icon(canvas, "player_01", 5.0, 0.55);
-            icon(canvas, "ship_01", -5.0, 1.0);
-        } else {
-            icon(canvas, "player_01", 0.0, 1.0);
+        match self.shape() {
+            Kind::Cube => icon(canvas, Kind::Cube, 0.0, 0.0, 1.0),
+            // The rider sits on a ship, but wears the jetpack.
+            Kind::Jetpack => {
+                icon(canvas, Kind::Jetpack, -7.0, 0.0, 0.8);
+                icon(canvas, Kind::Cube, 0.0, 0.0, 0.75);
+            }
+            ship => {
+                let flame = format!("shipfire{:02}_{:03}", self.profile.fire, self.flame(canvas));
+                if self.player.holding && canvas.assets.has(&flame) {
+                    let (sin, cos) = (-turn.to_radians()).sin_cos();
+                    // The flames are drawn upright and have to point backwards.
+                    let look =
+                        Look { rotation: turn - 90.0, additive: true, ..Look::scaled(1.6) };
+                    let (dx, dy) = (-30.0, ENGINE.1 * up);
+                    let at = (x + dx * cos - dy * sin, y + dx * sin + dy * cos);
+                    canvas.sprite(&flame, at.0, at.1, look);
+                }
+                icon(canvas, Kind::Cube, 0.0, 5.0 * up, 0.55);
+                icon(canvas, ship, 0.0, -5.0 * up, 1.0);
+            }
         }
+    }
+
+    /// Which picture of the ship's flame to show now.
+    fn flame(&self, canvas: &Canvas) -> u32 {
+        let count = (1..)
+            .take_while(|i| canvas.assets.has(&format!("shipfire{:02}_{i:03}", self.profile.fire)))
+            .count() as u32;
+        (self.time * 20.0) as u32 % count.max(1) + 1
     }
 
     fn draw_beams(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
@@ -1049,7 +1522,7 @@ impl Play {
                 let a = degrees.to_radians();
                 (start.0 - a.cos() * reach, start.1 + a.sin() * reach)
             };
-            let look = Look { additive: true, ..Look::tinted(PRIMARY) }
+            let look = Look { additive: true, ..Look::tinted(self.palette.primary) }
                 .opacity(strength * left.min(1.0));
             let (low, high) = (end(angle - width / 2.0), end(angle + width / 2.0));
             canvas.shape([start, low, high, start], look);
@@ -1065,7 +1538,7 @@ impl Play {
         const GLOW: usize = 24;
         for i in 0..GLOW {
             let left = 1.0 - (i as f32 + 0.5) / GLOW as f32;
-            let look = Look { additive: true, ..Look::tinted(PRIMARY) }.opacity(left.powf(1.3));
+            let look = Look { additive: true, ..Look::tinted(self.palette.primary) }.opacity(left.powf(1.3));
             canvas.stretch("square02b_001", wall - 16.0 - i as f32, 0.0, 1.0, self.height, look);
         }
         for column in 0..3 {
@@ -1092,6 +1565,10 @@ impl Play {
         }
     }
 
+    fn end_title(&self) -> &'static str {
+        if self.practice { "GJ_practiceComplete_001" } else { "GJ_levelComplete_001" }
+    }
+
     fn draw_messages(&self, canvas: &mut Canvas) {
         let mid = canvas.width / 2.0;
         match self.phase {
@@ -1104,26 +1581,35 @@ impl Play {
             }
             Phase::Done(since) => {
                 let fall = ((since - RESULTS_AT) / RESULTS_DROP).clamp(0.0, 1.0);
+                let left = 1.0 - ((since - RESULTS_AT) / TITLE_LEAVES).max(0.0).powf(2.2);
+                if since > TITLE_AT && left > 0.0 {
+                    let size = 1.1 * elastic_out((since - TITLE_AT) / 0.66, 0.6) * left;
+                    let y = self.height / 2.0 + 35.0;
+                    canvas.sprite(self.end_title(), mid, y, Look::scaled(size));
+                }
                 if fall > 0.0 {
                     self.draw_results(canvas, fall);
-                } else if since > TITLE_AT {
-                    let size = 1.1 * elastic_out((since - TITLE_AT) / 0.66, 0.6);
-                    let y = self.height / 2.0 + 35.0;
-                    canvas.sprite("GJ_levelComplete_001", mid, y, Look::scaled(size));
                 }
             }
             _ => {}
         }
-        if self.paused {
-            canvas.fill([0.0; 3], 0.6);
-            let lift = (self.height - HEIGHT) / 2.0;
-            canvas.text(FONT, "Stereo Madness", mid, 265.0 + lift, 0.8, PLAIN);
-            canvas.text(FONT, &format!("Best: {}%", self.progress.best), mid, 215.0 + lift, 0.5, PLAIN);
-            self.buttons.draw(canvas);
+        if let Some(menu) = &self.menu {
+            menu.draw(canvas, &Facts {
+                name: LEVELS[self.number as usize - 1].0,
+                progress: self.progress,
+                percent: self.percent(),
+                coins: self.coins(),
+            });
         }
     }
 
     fn draw_results(&self, canvas: &mut Canvas, fall: f32) {
+        if self.peeking {
+            canvas.fade = 0.4;
+            self.buttons.draw(canvas);
+            canvas.fade = 1.0;
+            return;
+        }
         let mid = canvas.width / 2.0;
         canvas.fill([0.0; 3], 0.4 * fall);
         let lift = (self.height - HEIGHT) / 2.0;
@@ -1142,7 +1628,7 @@ impl Play {
         }
         canvas.sprite("GJ_table_top_001", mid, 290.0 + up, PLAIN);
         canvas.sprite("GJ_table_bottom_001", mid, 35.0 + up, PLAIN);
-        canvas.sprite("GJ_levelComplete_001", mid, 240.5 + up, Look::scaled(0.8));
+        canvas.sprite(self.end_title(), mid, 240.5 + up, Look::scaled(0.8));
         let time = self.clock as u32;
         let lines = [
             format!("Attempts: {}", self.attempt),
@@ -1152,11 +1638,20 @@ impl Play {
         for (i, line) in lines.iter().enumerate() {
             canvas.text(GOLD_FONT, line, mid, 198.0 - 24.0 * i as f32 + up, 0.8, PLAIN);
         }
-        for (i, &taken) in self.progress.coins.iter().enumerate() {
-            let name = if taken { "secretCoinUI_001" } else { "secretCoin_b_01_001" };
-            canvas.sprite(name, mid + (i as f32 - 1.0) * 60.0, 101.5 + up, PLAIN);
+        // The button in the corner doesn't move with the board.
+        let (corner, board) = self.buttons.list.split_at(self.buttons.list.len().min(1));
+        for button in board {
+            button.draw(canvas, up - lift);
         }
-        self.buttons.draw(canvas);
+        canvas.fade = 0.4;
+        for button in corner {
+            button.draw(canvas, 0.0);
+        }
+        canvas.fade = 1.0;
+        if let Some(prize) = &self.prize {
+            prize.draw_board(canvas, up);
+            prize.draw_over(canvas, lift);
+        }
     }
 
     /// Plays `inputs` (step numbers, alternately press and release) up to
@@ -1165,8 +1660,7 @@ impl Play {
     pub fn replay(&mut self, assets: &Assets, inputs: &[u32], until: u32, after: f32) {
         let mut trace =
             std::env::var_os("TANGENT_TRACE").and_then(|f| std::fs::File::create(f).ok());
-        // The view of the recordings made in the original.
-        let mut camera = Camera::new(480.0, 384.0, true);
+        let mut camera = Camera::new(self.width, self.height, true);
         for tick in 0..until {
             if let Some(file) = &mut trace {
                 use std::io::Write;
@@ -1215,6 +1709,36 @@ impl Play {
         };
         format!("{phase} at x = {:.2} after step {:.0}", self.player.x, self.player.x / RUN)
     }
+}
+
+/// Loads the pictures the player's trail, flames and death effect need.
+pub fn load_effects(assets: &mut Assets, profile: &Profile) {
+    let trail = format!("streak_{:02}_001", profile.trail);
+    let mut done = Ok(());
+    if !assets.has(&trail) {
+        done = assets.load_image_low(&trail);
+    }
+    if profile.death > 1 && death_frame(assets, profile.death, 0.1).is_none() {
+        done = done.and(assets.load_sheet(&format!("PlayerExplosion_{:02}", profile.death - 1)));
+    }
+    for i in 1.. {
+        let flame = format!("shipfire{:02}_{i:03}", profile.fire);
+        if profile.fire == 1 || !assets.dir().join(format!("{flame}.png")).is_file() {
+            break;
+        }
+        if !assets.has(&flame) {
+            done = done.and(assets.load_image_low(&flame));
+        }
+    }
+    if let Err(e) = done {
+        eprintln!("{e}");
+    }
+}
+
+/// The picture of a death effect some time after dying.
+fn death_frame(assets: &Assets, death: u32, since: f32) -> Option<String> {
+    let name = format!("playerExplosion_{:02}_{:03}", death - 1, (since * 24.0) as u32 + 1);
+    assets.has(&name).then_some(name)
 }
 
 /// The part of a sprite inside a rectangle given in units from its centre
@@ -1276,8 +1800,13 @@ mod tests {
     #[test]
     fn progress_survives_odd_files() {
         let p = Progress::parse("42 1 0 1").unwrap();
-        assert_eq!((p.best, p.coins), (42, [true, false, true]));
+        assert_eq!((p.best, p.practice, p.coins), (42, 0, [true, false, true]));
+        assert_eq!(Progress::parse("42 1 0 1 77").unwrap().practice, 77);
         assert_eq!(Progress::parse("900").unwrap().best, 100);
         assert!(Progress::parse("").is_none());
+        // As the original shows them at 53% and 18%.
+        assert_eq!(Progress::parse("53").unwrap().orbs(75), 31);
+        assert_eq!(Progress::parse("18").unwrap().orbs(100), 14);
+        assert_eq!(Progress::parse("100").unwrap().orbs(50), 50);
     }
 }

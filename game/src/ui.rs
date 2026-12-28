@@ -1,31 +1,63 @@
 //! Buttons, easing curves and colours shared by the screens.
 
-use crate::render::{Canvas, Look};
+use crate::{
+    assets::{Assets, PIXELS_PER_UNIT},
+    render::{Canvas, HEIGHT, Look, PLAIN, View},
+    rewards::{Item, Unlock, Words},
+};
 
 const PRESS_SCALE: f32 = 0.26;
 const PRESS_TIME: f32 = 0.3;
 
-/// What pressing a button does. Buttons for parts that aren't built yet
-/// animate but do nothing.
+/// What pressing a button does.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     Nothing,
+    /// A part of the original that isn't in Tangent yet.
+    Locked,
+    AskQuit,
     Quit,
     OpenLevels,
     OpenMenu,
+    OpenKit,
     PreviousPage,
     NextPage,
     PlayLevel,
     Resume,
     Retry,
+    /// From the very beginning, forgetting any checkpoints.
+    RetryAll,
+    Practice,
+    PlaceCheckpoint,
+    RemoveCheckpoint,
+    /// Shows or hides the pause menu.
+    Peek,
+    /// Tells how to get something that is locked.
+    Explain(Item),
+    /// Opens a page in the browser.
+    Link(&'static str),
+    /// Something was chosen in the Icon Kit.
+    SaveProfile,
+    ClosePopup,
+    AcceptNotice,
+}
+
+/// What a button looks like.
+enum Face {
+    Sprite(&'static str),
+    /// Words on a stretched picture, with the size of the whole button.
+    Text { text: &'static str, font: &'static str, scale: f32, back: &'static str, size: (f32, f32) },
+    /// Only a place to press; what's there is drawn elsewhere.
+    Area(f32, f32),
 }
 
 pub struct Button {
-    sprite: &'static str,
+    face: Face,
     x: f32,
     y: f32,
     scale: f32,
     flip: bool,
+    lock: bool,
     pub action: Action,
     held: bool,
     /// Seconds since the press or release began.
@@ -35,7 +67,32 @@ pub struct Button {
 
 impl Button {
     pub fn new(sprite: &'static str, x: f32, y: f32, scale: f32, action: Action) -> Self {
-        Self { sprite, x, y, scale, flip: false, action, held: false, since: PRESS_TIME, from: 0.0 }
+        Self::with(Face::Sprite(sprite), x, y, scale, action)
+    }
+
+    fn with(face: Face, x: f32, y: f32, scale: f32, action: Action) -> Self {
+        Self {
+            face, x, y, scale, flip: false, lock: action == Action::Locked, action, held: false,
+            since: PRESS_TIME, from: 0.0,
+        }
+    }
+
+    /// Golden words on a green button, as in the original's messages.
+    pub fn text(text: &'static str, x: f32, y: f32, width: f32, action: Action) -> Self {
+        let size = (width, 32.0);
+        let face = Face::Text { text, font: "goldFont", scale: 1.0, back: "GJ_button_01", size };
+        Self::with(face, x, y, 1.0, action)
+    }
+
+    /// A small tab with white words.
+    pub fn tab(text: &'static str, x: f32, y: f32, width: f32, on: bool, action: Action) -> Self {
+        let back = if on { "GJ_button_01" } else { "GJ_button_04" };
+        let face = Face::Text { text, font: "bigFont", scale: 0.45, back, size: (width, 17.0) };
+        Self::with(face, x, y, 1.0, action)
+    }
+
+    pub fn area(x: f32, y: f32, size: (f32, f32), action: Action) -> Self {
+        Self::with(Face::Area(size.0, size.1), x, y, 1.0, action)
     }
 
     pub fn flipped(mut self) -> Self {
@@ -49,6 +106,11 @@ impl Button {
         self.from + (target - self.from) * bounce_out(self.since / PRESS_TIME)
     }
 
+    /// How much larger than at rest it is right now.
+    pub fn swell(&self) -> f32 {
+        1.0 + PRESS_SCALE * self.pressed()
+    }
+
     fn set_held(&mut self, held: bool) {
         if held != self.held {
             self.from = self.pressed();
@@ -57,19 +119,291 @@ impl Button {
         }
     }
 
-    pub fn draw(&self, canvas: &mut Canvas) {
-        let mut look = Look::scaled(self.scale * (1.0 + PRESS_SCALE * self.pressed()));
+    pub fn draw(&self, canvas: &mut Canvas, lift: f32) {
+        let y = self.y + lift;
+        let size = self.scale * self.swell();
+        let mut look = Look::scaled(size);
         if self.flip {
             look = look.flip_x();
         }
-        canvas.sprite(self.sprite, self.x, self.y, look);
+        match &self.face {
+            Face::Sprite(sprite) => canvas.sprite(sprite, self.x, y, look),
+            Face::Text { text, font, scale, back, size: (w, h) } => {
+                let corner = (h * 0.45).min(13.0) * size;
+                canvas.panel(back, self.x, y, (w * size, h * size), corner, PLAIN);
+                canvas.text(font, text, self.x, y + 1.0, scale * size, PLAIN);
+            }
+            Face::Area(..) => {}
+        }
+        if self.lock {
+            let (w, h) = self.half(canvas.assets);
+            // On round buttons this puts it on the rim.
+            let out = 0.72 * self.swell();
+            draw_lock(canvas, self.x + w * out, y - h * out, 1.0);
+        }
     }
 
-    fn contains(&self, canvas_assets: &crate::assets::Assets, x: f32, y: f32) -> bool {
-        canvas_assets.frame(self.sprite).is_some_and(|f| {
-            let half = self.scale / crate::assets::PIXELS_PER_UNIT / 2.0;
-            (x - self.x).abs() <= f.w * half && (y - self.y).abs() <= f.h * half
-        })
+    /// Half its width and height at rest.
+    fn half(&self, assets: &Assets) -> (f32, f32) {
+        let (w, h) = match &self.face {
+            Face::Sprite(sprite) => assets
+                .frame(sprite)
+                .map_or((0.0, 0.0), |f| (f.w / PIXELS_PER_UNIT, f.h / PIXELS_PER_UNIT)),
+            Face::Text { size, .. } => *size,
+            Face::Area(w, h) => (*w, *h),
+        };
+        (w * self.scale / 2.0, h * self.scale / 2.0)
+    }
+
+    fn contains(&self, assets: &Assets, x: f32, y: f32) -> bool {
+        let (w, h) = self.half(assets);
+        (x - self.x).abs() <= w && (y - self.y).abs() <= h
+    }
+}
+
+/// The small lock on everything that isn't in Tangent yet.
+pub fn draw_lock(canvas: &mut Canvas, x: f32, y: f32, opacity: f32) {
+    canvas.sprite("GJ_lock_001", x, y, Look::scaled(0.5).opacity(opacity));
+}
+
+/// A volume slider like the ones in the original's pause menu.
+pub struct Slider {
+    pub x: f32,
+    pub y: f32,
+    pub value: f32,
+    held: bool,
+}
+
+impl Slider {
+    const SCALE: f32 = 0.72;
+    /// How far the knob travels, how far left of the middle the filled part
+    /// starts, and half the size of the knob.
+    const WIDTH: f32 = 134.0;
+    const START: f32 = 74.0;
+    const KNOB: f32 = 8.5;
+
+    pub fn new(x: f32, y: f32, value: f32) -> Self {
+        Self { x, y, value, held: false }
+    }
+
+    fn set(&mut self, x: f32) {
+        self.value = ((x - self.x) / Self::WIDTH + 0.5).clamp(0.0, 1.0);
+    }
+
+    pub fn press(&mut self, x: f32, y: f32) -> bool {
+        self.held = (x - self.x).abs() <= Self::WIDTH / 2.0 + Self::KNOB
+            && (y - self.y).abs() <= Self::KNOB * 1.3;
+        if self.held {
+            self.set(x);
+        }
+        self.held
+    }
+
+    /// Returns whether the value may have changed.
+    pub fn drag(&mut self, x: f32) -> bool {
+        if self.held {
+            self.set(x);
+        }
+        self.held
+    }
+
+    pub fn release(&mut self) -> bool {
+        std::mem::take(&mut self.held)
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas) {
+        let left = self.x - Self::START;
+        let knob_x = self.x + Self::WIDTH * (self.value - 0.5);
+        canvas.tile("sliderBar", left, self.y - 2.9, knob_x - left, 5.8, PLAIN);
+        canvas.sprite("slidergroove", self.x, self.y, Look::scaled(Self::SCALE));
+        let knob = if self.held { "sliderthumbsel" } else { "sliderthumb" };
+        canvas.sprite(knob, knob_x, self.y, Look::scaled(Self::SCALE * 0.92));
+    }
+}
+
+enum Style {
+    Message,
+    /// Brown, shown on the first start.
+    Notice,
+    /// About something locked, with the name of what unlocks it.
+    Unlock(Item, String),
+}
+
+/// A message in the middle of the screen, over everything else.
+pub struct Popup {
+    title: String,
+    /// Lines made of coloured parts; for unlocks, single words.
+    lines: Vec<Words>,
+    pub buttons: Buttons,
+    style: Style,
+    since: f32,
+}
+
+const WHITE: [f32; 3] = [1.0; 3];
+const LINK: [f32; 3] = rgb(96, 171, 239);
+const RED: [f32; 3] = rgb(255, 90, 90);
+
+pub const TERMS: &str = "https://www.robtopgames.com/tos";
+pub const PRIVACY: &str = "https://www.robtopgames.com/privacy";
+pub const LICENSE: &str = "https://github.com/ArthurSimin/tangent/blob/main/LICENSE";
+
+impl Popup {
+    /// How long it takes to grow to full size.
+    const OPEN: f32 = 0.5;
+
+    fn new(
+        view: View, title: &str, lines: Vec<Vec<(&str, [f32; 3])>>, style: Style, buttons: Vec<Button>,
+    ) -> Self {
+        let mut buttons = Buttons { list: buttons, ..Buttons::default() };
+        for button in &mut buttons.list {
+            button.y += (view.1 - HEIGHT) / 2.0;
+        }
+        let own = |line: Vec<(&str, _)>| line.into_iter().map(|(t, c)| (t.to_owned(), c)).collect();
+        let lines = lines.into_iter().map(own).collect();
+        Self { title: title.into(), lines, buttons, style, since: 0.0 }
+    }
+
+    /// How to get something that is still locked.
+    pub fn unlock(view: View, item: Item, unlock: &Unlock) -> Self {
+        let ok = Button::text("OK", view.0 / 2.0, 69.5, 56.0, Action::ClosePopup);
+        let style = Style::Unlock(item, unlock.name.clone());
+        Self { lines: unlock.explain(item), ..Self::new(view, &item.title(), vec![], style, vec![ok]) }
+    }
+
+    pub fn quit(view: View) -> Self {
+        let mid = view.0 / 2.0;
+        let line = vec![("Are you sure you want to ", WHITE), ("quit", RED), ("?", WHITE)];
+        Self::new(view, "Quit Game", vec![line], Style::Message, vec![
+            Button::text("Cancel", mid - 39.6, 120.0, 107.0, Action::ClosePopup),
+            Button::text("Yes", mid + 60.4, 120.0, 65.0, Action::Quit),
+        ])
+    }
+
+    pub fn locked(view: View) -> Self {
+        let lines = vec![
+            vec![("This part of ", WHITE), ("Geometry Dash", LINK), (" isn't", WHITE)],
+            vec![("in Tangent yet.", WHITE)],
+        ];
+        let ok = Button::text("OK", view.0 / 2.0, 120.0, 56.0, Action::ClosePopup);
+        Self::new(view, "Not Ready Yet", lines, Style::Message, vec![ok])
+    }
+
+    /// Shown once, on the first start.
+    pub fn notice(view: View) -> Self {
+        let mid = view.0 / 2.0;
+        let lines = vec![
+            vec![("By tapping \"OK\", you accept", WHITE)],
+            vec![("Geometry Dash's ", WHITE), ("Terms of Use", LINK)],
+            vec![("and confirm that you have", WHITE)],
+            vec![("read its ", WHITE), ("Privacy Policy", LINK), (".", WHITE)],
+            vec![("Tangent is under the ", WHITE), ("MIT License", LINK), (".", WHITE)],
+        ];
+        let row = |i: usize| Self::NOTICE_TOP - Self::NOTICE_LINE * i as f32;
+        Self::new(view, "Notice", lines, Style::Notice, vec![
+            Button::area(mid + 78.0, row(1), (130.0, 18.0), Action::Link(TERMS)),
+            Button::area(mid + 40.0, row(3), (140.0, 18.0), Action::Link(PRIVACY)),
+            Button::area(mid + 86.0, row(4), (118.0, 18.0), Action::Link(LICENSE)),
+            Button::text("OK", mid, 69.5, 56.0, Action::AcceptNotice),
+        ])
+    }
+
+    const NOTICE_TOP: f32 = 201.0;
+    const NOTICE_LINE: f32 = 21.0;
+
+    pub fn is_notice(&self) -> bool {
+        matches!(self.style, Style::Notice)
+    }
+
+    pub fn update(&mut self, dt: f32) {
+        self.since += dt;
+        self.buttons.update(dt);
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas) {
+        let grown = elastic_out(self.since / Self::OPEN, 0.6);
+        let opacity = (self.since / 0.14).min(1.0);
+        canvas.fill([0.0; 3], opacity * if self.is_notice() { 0.55 } else { 0.5 });
+        canvas.zoom = (grown, canvas.width / 2.0, canvas.height / 2.0);
+        canvas.stick(1.0);
+        let mid = canvas.width / 2.0;
+        if let Style::Unlock(item, name) = &self.style {
+            self.draw_unlock(canvas, *item, name);
+            canvas.stick(0.0);
+            self.buttons.draw(canvas);
+            canvas.zoom = (1.0, 0.0, 0.0);
+            return;
+        }
+        if self.is_notice() {
+            canvas.panel("GJ_square01", mid, 158.0, (358.0, 236.0), 80.0 / 3.0, PLAIN);
+            canvas.text("goldFont", &self.title, mid, 257.0, 0.85, PLAIN);
+            let dark = Look::tinted([0.0; 3]).opacity(0.24);
+            canvas.panel("square02b_001", mid, 159.0, (328.0, 120.0), 80.0 / 3.0, dark);
+        } else {
+            canvas.panel("square01_001", mid, 160.0, (300.0, 140.0), 80.0 / 3.0, PLAIN);
+            canvas.text("goldFont", &self.title, mid, 201.0, 0.9, PLAIN);
+        }
+        let (font, scale, step) =
+            if self.is_notice() { ("bigFont", 0.5, Self::NOTICE_LINE) } else { ("chatFont", 1.0, 19.0) };
+        let middle = 164.0 + (self.lines.len() - 1) as f32 * step / 2.0;
+        let top = if self.is_notice() { Self::NOTICE_TOP } else { middle };
+        for (i, line) in self.lines.iter().enumerate() {
+            let widths: Vec<f32> = line
+                .iter()
+                .map(|(text, _)| canvas.assets.text_width(font, text) * scale)
+                .collect();
+            let mut x = mid - widths.iter().sum::<f32>() / 2.0;
+            for ((text, color), width) in line.iter().zip(widths) {
+                let y = top - step * i as f32;
+                canvas.text(font, text, x + width / 2.0, y, scale, Look::tinted(*color));
+                x += width;
+            }
+        }
+        canvas.stick(0.0);
+        self.buttons.draw(canvas);
+        canvas.zoom = (1.0, 0.0, 0.0);
+    }
+}
+
+impl Popup {
+    fn draw_unlock(&self, canvas: &mut Canvas, item: Item, name: &str) {
+        let mid = canvas.width / 2.0;
+        canvas.panel("GJ_square01", mid, 159.8, (300.0, 230.0), 80.0 / 3.0, PLAIN);
+        canvas.text("goldFont", &self.title, mid, 258.7, 0.81, PLAIN);
+        item.draw(canvas, mid, 216.0, Look::scaled(1.24));
+        let dark = Look::tinted([0.0; 3]).opacity(0.24);
+        canvas.panel("square02b_001", mid, 138.0, (260.0, 90.0), 80.0 / 3.0, dark);
+        canvas.text("goldFont", name, mid, 167.7, 0.56, PLAIN);
+        const SCALE: f32 = 0.395;
+        const WIDEST: f32 = 242.0;
+        const STEP: f32 = 17.0;
+        let space = canvas.assets.text_width("bigFont", " ") * SCALE;
+        let long = |canvas: &Canvas, word: &Words| -> f32 {
+            word.iter().map(|(t, _)| canvas.assets.text_width("bigFont", t) * SCALE).sum()
+        };
+        let mut lines: Vec<(f32, Vec<&Words>)> = Vec::new();
+        for word in &self.lines {
+            let width = long(canvas, word);
+            match lines.last_mut() {
+                Some((so_far, words)) if *so_far + space + width <= WIDEST => {
+                    *so_far += space + width;
+                    words.push(word);
+                }
+                _ => lines.push((width, vec![word])),
+            }
+        }
+        let top = 129.5 + (lines.len() as f32 - 1.0) * STEP / 2.0;
+        for (i, (width, words)) in lines.iter().enumerate() {
+            let mut x = mid - width / 2.0;
+            for word in words {
+                for (text, color) in *word {
+                    let width = canvas.assets.text_width("bigFont", text) * SCALE;
+                    let y = top - STEP * i as f32;
+                    canvas.text("bigFont", text, x + width / 2.0, y, SCALE, Look::tinted(*color));
+                    x += width;
+                }
+                x += space;
+            }
+        }
     }
 }
 
@@ -78,6 +412,8 @@ impl Button {
 pub struct Buttons {
     pub list: Vec<Button>,
     active: Option<usize>,
+    /// How far above their places they are drawn.
+    pub lift: f32,
 }
 
 impl Buttons {
@@ -87,12 +423,12 @@ impl Buttons {
         }
     }
 
-    fn at(&self, assets: &crate::assets::Assets, x: f32, y: f32) -> Option<usize> {
+    fn at(&self, assets: &Assets, x: f32, y: f32) -> Option<usize> {
         self.list.iter().rposition(|b| b.contains(assets, x, y))
     }
 
     /// Returns whether a button was hit.
-    pub fn press(&mut self, assets: &crate::assets::Assets, x: f32, y: f32) -> bool {
+    pub fn press(&mut self, assets: &Assets, x: f32, y: f32) -> bool {
         self.active = self.at(assets, x, y);
         if let Some(i) = self.active {
             self.list[i].set_held(true);
@@ -100,7 +436,7 @@ impl Buttons {
         self.active.is_some()
     }
 
-    pub fn drag(&mut self, assets: &crate::assets::Assets, x: f32, y: f32) {
+    pub fn drag(&mut self, assets: &Assets, x: f32, y: f32) {
         if let Some(i) = self.active {
             let over = self.at(assets, x, y) == Some(i);
             self.list[i].set_held(over);
@@ -116,7 +452,7 @@ impl Buttons {
 
     pub fn draw(&self, canvas: &mut Canvas) {
         for b in &self.list {
-            b.draw(canvas);
+            b.draw(canvas, self.lift);
         }
     }
 }

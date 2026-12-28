@@ -5,11 +5,16 @@ use crate::assets::{Assets, Frame, Image, PIXELS_PER_UNIT, TextureId};
 use std::ops::Range;
 
 pub const HEIGHT: f32 = 320.0;
-/// Levels always show at least this much across; squarer windows see higher.
+/// There is always room for this much across; squarer windows see higher.
 const MIN_WIDTH: f32 = 480.0;
 
-/// How much of a level a window of this shape shows.
-pub fn level_view(shape: f32) -> (f32, f32) {
+/// Width and height of what is seen, in units.
+pub type View = (f32, f32);
+
+/// How much a window of this shape shows. Menus are laid out for `HEIGHT`;
+/// when there is more, some parts stay at the top, some at the bottom and the
+/// rest in the middle.
+pub fn view(shape: f32) -> View {
     let height = HEIGHT.max(MIN_WIDTH / shape);
     (height * shape, height)
 }
@@ -74,12 +79,25 @@ pub struct Canvas<'a> {
     pub height: f32,
     /// Everything is shifted right by this much; used by the page slider.
     pub shift_x: f32,
+    /// Everything is shifted up by this much; used where a view is higher than
+    /// usual.
+    pub lift: f32,
+    /// Everything is drawn this much larger, around the given point.
+    pub zoom: (f32, f32, f32),
+    /// How visible everything is, on top of each thing's own opacity.
+    pub fade: f32,
     sizes: &'a [(f32, f32)],
     vertices: Vec<Vertex>,
     batches: Vec<(TextureId, Range<u32>)>,
 }
 
 impl Canvas<'_> {
+    /// How much higher than usual the view is, in halves: from now on things
+    /// go to the bottom with 0, the middle with 1 and the top with 2.
+    pub fn stick(&mut self, halves: f32) {
+        self.lift = (self.height - HEIGHT) / 2.0 * halves;
+    }
+
     pub fn sprite(&mut self, name: &str, x: f32, y: f32, look: Look) {
         if let Some(frame) = self.assets.frame(name) {
             self.frame(frame, x, y, look);
@@ -113,14 +131,16 @@ impl Canvas<'_> {
         let [red, green, blue] = look.color;
         let start = self.vertices.len() as u32;
         for i in [0, 1, 2, 0, 2, 3] {
-            let (x, y) = corners[i];
+            let (zoom, zx, zy) = self.zoom;
+            let (x, y) = (corners[i].0, corners[i].1 + self.lift);
+            let (x, y) = (zx + (x - zx) * zoom, zy + (y - zy) * zoom);
             self.vertices.push(Vertex {
                 position: [
                     (x + self.shift_x) / self.width * 2.0 - 1.0,
                     y / self.height * 2.0 - 1.0,
                 ],
                 uv: uv[i],
-                color: [red, green, blue, look.opacity],
+                color: [red, green, blue, look.opacity * self.fade],
                 cover: if look.white { -1.0 } else if look.additive { 0.0 } else { 1.0 },
             });
         }
@@ -144,19 +164,47 @@ impl Canvas<'_> {
         let corner = corner.min(size.0 / 2.0).min(size.1 / 2.0);
         let xs = [x - size.0 / 2.0, x - size.0 / 2.0 + corner, x + size.0 / 2.0 - corner, x + size.0 / 2.0];
         let ys = [y + size.1 / 2.0, y + size.1 / 2.0 - corner, y - size.1 / 2.0 + corner, y - size.1 / 2.0];
+        // A middle narrower than its picture shows only part of it; squeezed
+        // together, it would blur into its surroundings.
+        let cuts = |from: f32, whole: f32, middle: f32| {
+            let third = whole / 3.0;
+            let kept = (third * middle / corner.max(0.01)).clamp(1.0, third);
+            [(from, third), (from + (whole - kept) / 2.0, kept), (from + third * 2.0, third)]
+        };
+        let across = cuts(f.x, f.w, xs[2] - xs[1]);
+        let down = cuts(f.y, f.h, ys[1] - ys[2]);
         for row in 0..3 {
             for col in 0..3 {
-                let part = Frame {
-                    x: f.x + f.w / 3.0 * col as f32,
-                    y: f.y + f.h / 3.0 * row as f32,
-                    w: f.w / 3.0,
-                    h: f.h / 3.0,
-                    ..f
-                };
+                let ((x, w), (y, h)) = (across[col], down[row]);
+                let part = Frame { x, y, w, h, ..f };
                 let (l, r, t, b) = (xs[col], xs[col + 1], ys[row], ys[row + 1]);
                 self.quad(part, [(l, t), (r, t), (r, b), (l, b)], look);
             }
         }
+    }
+
+    /// Repeats a sprite sideways at a height of `h`, cutting off the last one.
+    pub fn tile(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32, look: Look) {
+        let Some(f) = self.assets.frame(name) else { return };
+        let step = f.w / f.h * h;
+        let mut done = 0.0;
+        while done < w {
+            let part = (w - done).min(step);
+            let shown = Frame { w: f.w * part / step, ..f };
+            let (l, r) = (x + done, x + done + part);
+            self.quad(shown, [(l, y + h), (r, y + h), (r, y), (l, y)], look);
+            done += step;
+        }
+    }
+
+    /// Fills a four-cornered shape with part of a sprite; `along` is where it
+    /// starts and ends, from 0 at the sprite's bottom to 1 at its top. The
+    /// corners go left and right at the start, then right and left at the end.
+    pub fn strip(&mut self, name: &str, corners: [(f32, f32); 4], along: (f32, f32), look: Look) {
+        let Some(f) = self.assets.frame(name) else { return };
+        let part = Frame { y: f.y + f.h * (1.0 - along.1), h: f.h * (along.1 - along.0), ..f };
+        let [a, b, c, d] = corners;
+        self.quad(part, [d, c, b, a], look);
     }
 
     /// Draws the left part of a sprite centred on (x, y), slightly inset.
@@ -185,10 +233,10 @@ impl Canvas<'_> {
 
     /// Fills the whole view with one colour.
     pub fn fill(&mut self, color: [f32; 3], opacity: f32) {
-        let (w, h, s) = (self.width, self.height, self.shift_x);
+        let (w, h, s, l) = (self.width, self.height, self.shift_x, self.lift);
         self.quad(
             WHITE,
-            [(-s, h), (w - s, h), (w - s, 0.0), (-s, 0.0)],
+            [(-s, h - l), (w - s, h - l), (w - s, -l), (-s, -l)],
             Look::tinted(color).opacity(opacity),
         );
     }
@@ -389,6 +437,9 @@ impl Renderer {
             width,
             height,
             shift_x: 0.0,
+            lift: 0.0,
+            zoom: (1.0, 0.0, 0.0),
+            fade: 1.0,
             sizes: &self.sizes,
             vertices: Vec::new(),
             batches: Vec::new(),

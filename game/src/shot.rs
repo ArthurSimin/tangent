@@ -6,20 +6,25 @@
 
 use crate::{
     assets::Assets,
+    icons,
+    kit::Kit,
     menu::Menu,
-    play::Play,
-    render::{HEIGHT, Renderer},
+    play::{self, Play},
+    profile::Profile,
+    render::{Renderer, view as view_of},
+    rewards::Rewards,
     select::Select,
+    ui::{Action, Popup},
 };
 
 pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
     const USAGE: &str = "Usage: --shot <file> <W>x<H> (menu <R,G,B> <bg> <ground> | page <N> | play <inputs file> <step> <seconds after>)";
     let words: Vec<&str> = options.iter().map(String::as_str).collect();
     let [file, size, screen, rest @ ..] = &words[..] else { return Err(USAGE.into()) };
-    let number = |s: &str| s.trim().parse::<f32>().map_err(|_| USAGE.to_owned());
+    let parse = |s: &str| s.trim().parse::<f32>().map_err(|_| USAGE.to_owned());
     let (w, h) = size.split_once('x').ok_or(USAGE)?;
-    let (w, h) = (number(w)? as u32, number(h)? as u32);
-    let width = HEIGHT * w as f32 / h as f32;
+    let (w, h) = (parse(w)? as u32, parse(h)? as u32);
+    let shown = view_of(w as f32 / h as f32);
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (mut renderer, _) = Renderer::new(&instance, None)?;
@@ -35,26 +40,88 @@ pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    // Which level `play` and `film` use.
+    let number = std::env::var("TANGENT_LEVEL").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
     let view = texture.create_view(&Default::default());
+    let mut profile = Profile::load();
+    let rewards = Rewards::load();
+    rewards.check_profile(&mut profile);
+    icons::load_own(&mut assets, &mut profile);
+    play::load_effects(&mut assets, &profile);
     match (*screen, rest) {
         ("menu", [color, background, ground]) => {
-            let c = color.split(',').map(number).collect::<Result<Vec<_>, _>>()?;
+            let c = color.split(',').map(parse).collect::<Result<Vec<_>, _>>()?;
             let [r, g, b] = c[..] else { return Err(USAGE.into()) };
-            let mut menu = Menu::new(width, None);
+            let mut menu = Menu::new(shown, None);
             let color = [r / 255.0, g / 255.0, b / 255.0];
-            menu.pinned = Some((color, number(background)?, number(ground)?));
-            renderer.draw(&view, &mut assets, (width, HEIGHT), |canvas| menu.draw(canvas));
+            menu.pinned = Some((color, parse(background)?, parse(ground)?));
+            renderer.draw(&view, &mut assets, shown, |canvas| menu.draw(canvas));
         }
         ("page", [page]) => {
-            let select = Select::new(width, number(page)? as i32);
-            renderer.draw(&view, &mut assets, (width, HEIGHT), |canvas| select.draw(canvas));
+            let select = Select::new(shown, parse(page)? as i32);
+            renderer.draw(&view, &mut assets, shown, |canvas| select.draw(canvas));
+        }
+        // Taps at points of the picture, one after another.
+        ("kit", taps) => {
+            let mut kit = Kit::new(&assets, &profile, shown);
+            let mut popup = None;
+            let unit = shown.1 / h as f32;
+            for tap in taps {
+                let (x, y) = tap.split_once(',').ok_or(USAGE)?;
+                let (x, y) = (parse(x)? * unit, shown.1 - parse(y)? * unit);
+                kit.press(&assets, x, y);
+                match kit.release(x, y, &rewards) {
+                    Action::Explain(item) => {
+                        item.load(&mut assets);
+                        popup = rewards.unlock(item).map(|u| Popup::unlock(shown, item, u));
+                    }
+                    Action::Locked => println!("locked"),
+                    _ => {}
+                }
+            }
+            for _ in 0..60 {
+                kit.update(&mut assets, 1.0 / 60.0);
+            }
+            renderer.draw(&view, &mut assets, shown, |canvas| {
+                kit.draw(canvas, &rewards);
+                if let Some(popup) = &mut popup {
+                    popup.update(1.0);
+                    popup.draw(canvas);
+                }
+            });
+        }
+        ("popup", [name]) => {
+            let menu = Menu::new(shown, None);
+            let mut popup = match *name {
+                "quit" => Popup::quit(shown),
+                "notice" => Popup::notice(shown),
+                _ => Popup::locked(shown),
+            };
+            popup.update(1.0);
+            renderer.draw(&view, &mut assets, shown, |canvas| {
+                menu.draw(canvas);
+                popup.draw(canvas);
+            });
+        }
+        ("pause", [inputs, until, practice]) => {
+            let inputs = std::fs::read_to_string(inputs).map_err(|e| e.to_string())?;
+            let inputs: Vec<u32> =
+                inputs.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+            let mut play = Play::new(&assets, number, &profile, w as f32 / h as f32, false)?;
+            if *practice == "1" {
+                play.toggle_practice(&assets, None);
+            }
+            play.replay(&assets, &inputs, parse(until)? as u32, 0.0);
+            play.place_checkpoint();
+            play.set_paused(*practice != "2", None);
+            renderer.draw(&view, &mut assets, play.view(), |canvas| play.draw(canvas));
         }
         ("play", [inputs, until, after]) => {
             let inputs = std::fs::read_to_string(inputs).map_err(|e| e.to_string())?;
             let inputs: Vec<u32> =
                 inputs.split_whitespace().filter_map(|w| w.parse().ok()).collect();
-            let mut play = Play::new(&assets, w as f32 / h as f32, true)?;
-            play.replay(&assets, &inputs, number(until)? as u32, number(after)?);
+            let mut play = Play::new(&assets, number, &profile, w as f32 / h as f32, true)?;
+            play.replay(&assets, &inputs, parse(until)? as u32, parse(after)?);
             println!("{}", play.state());
             renderer.draw(&view, &mut assets, play.view(), |canvas| play.draw(canvas));
         }
@@ -64,7 +131,7 @@ pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
                 Ok(text.split_whitespace().filter_map(|w| w.parse().ok()).collect())
             };
             let (inputs, frames) = (list(inputs)?, list(frames)?);
-            let mut play = Play::new(&assets, w as f32 / h as f32, true)?;
+            let mut play = Play::new(&assets, number, &profile, w as f32 / h as f32, true)?;
             let mut out = std::io::BufWriter::new(std::io::stdout().lock());
             let mut tick = 0;
             for steps in frames {

@@ -2,12 +2,9 @@
 
 use crate::{
     level::Object,
+    profile::Palette,
     render::{Canvas, Look, PLAIN},
-    ui::rgb,
 };
-
-pub const PRIMARY: [f32; 3] = rgb(125, 255, 0);
-pub const SECONDARY: [f32; 3] = rgb(0, 255, 255);
 
 /// Objects at or above this layer are drawn in front of the player.
 pub const FRONT: i32 = 5000;
@@ -34,6 +31,7 @@ const fn art(sprite: &'static str, glow: &'static str, paint: Paint, layer: i32)
 }
 
 const BLOCKS: i32 = 5002;
+const PADS: i32 = 5012;
 const DECOR: i32 = 3009;
 const RODS: i32 = 994;
 const PORTAL_FRONT: i32 = 5013;
@@ -50,6 +48,8 @@ fn look_up(id: u32) -> Option<Art> {
         7 => art("square_07_001", "lightsquare_01_07_glow_001", White, BLOCKS),
         8 => art("spike_01_001", "spike_01_glow_001", White, BLOCKS),
         9 => art("pit_01_001", "", Black, BLOCKS),
+        10 => art("portal_01_front_001", "", White, PORTAL_FRONT),
+        11 => art("portal_02_front_001", "", White, PORTAL_FRONT),
         12 => art("portal_03_front_001", "", White, PORTAL_FRONT),
         13 => art("portal_04_front_001", "", White, PORTAL_FRONT),
         15 => art("rod_01_001", "", White, RODS),
@@ -59,13 +59,19 @@ fn look_up(id: u32) -> Option<Art> {
         19 => art("d_spikes_02_001", "", Primary, DECOR),
         20 => art("d_spikes_03_001", "", Primary, DECOR),
         21 => art("d_spikes_04_001", "", Primary, DECOR),
+        35 => art("bump_01_001", "bump_01_glow_001", White, PADS),
+        36 => art("ring_01_001", "ring_01_glow_001", White, PADS),
         39 => art("spike_02_001", "spike_02_glow_001", White, BLOCKS),
         40 => art("colorPlank_01_001", "plank_01_glow_001", White, BLOCKS),
         41 => art("chain_01_001", "", Primary, DECOR),
         54 => art("d_ball_05_001", "", Secondary, DECOR),
         62 => art("square_b_01_001", "", Black, BLOCKS),
         65 => art("square_b_04_001", "", Black, BLOCKS),
+        66 => art("square_b_05_001", "", Black, BLOCKS),
+        67 => art("gravbump_01_001", "gravbump_01_glow_001", White, PADS),
+        68 => art("square_b_06_001", "", Black, BLOCKS),
         103 => art("spike_03_001", "spike_03_glow_001", White, BLOCKS),
+        110 => art("d_chain_02_001", "", Primary, DECOR),
         142 => art("secretCoin_01_001", "", White, 5009),
         _ => return None,
     })
@@ -77,7 +83,7 @@ const RINGS: [&str; 3] = ["rod_ball_01_001", "rod_ball_02_001", "rod_ball_03_001
 pub fn layers(id: u32) -> Vec<i32> {
     match (look_up(id), id) {
         (None, _) => vec![],
-        (Some(a), 12 | 13) => vec![PORTAL_BACK, a.layer],
+        (Some(a), 10..=13) => vec![PORTAL_BACK, a.layer],
         (Some(a), 15..=17) => vec![a.layer, DECOR + 1],
         (Some(a), _) => vec![a.layer],
     }
@@ -97,6 +103,7 @@ pub struct Pose {
     pub time: f32,
     /// How strongly a portal lights up after it is used, 0 to 1.
     pub flash: f32,
+    pub palette: Palette,
 }
 
 pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
@@ -113,8 +120,8 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
     let (color, additive) = match art.paint {
         White => ([1.0; 3], false),
         Black => ([0.0; 3], false),
-        Primary => (PRIMARY, true),
-        Secondary => (SECONDARY, true),
+        Primary => (pose.palette.primary, true),
+        Secondary => (pose.palette.secondary, true),
     };
     let look = Look { color, additive, ..base };
     // Drawn on top as light, so its dark parts stay dark.
@@ -127,19 +134,31 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
     };
 
     match object.id {
-        12 | 13 if layer == PORTAL_BACK => {
+        10..=13 if layer == PORTAL_BACK => {
             let back = art.sprite.replace("front", "back");
             canvas.sprite(&back, pose.x, pose.y, look);
             canvas.sprite(&back, pose.x, pose.y, lit);
         }
-        12 | 13 => {
+        10..=13 => {
             canvas.sprite(art.sprite, pose.x, pose.y, look);
             canvas.sprite(art.sprite, pose.x, pose.y, lit);
-            for (part, dx) in [("extra", 11.5), ("extra_2", 9.5)] {
+            let (teeth, sign) = if object.id < 12 { (13.0, 12.2) } else { (11.5, 9.5) };
+            // The arrow is turned back upright, but inside the portal: when
+            // that is mirrored, it turns the other way instead.
+            let mirrored = object.flip_x != object.flip_y;
+            let arrow = if mirrored { 2.0 * object.rotation } else { 0.0 };
+            for (part, dx) in [("extra", teeth), ("extra_2", sign)] {
                 let (x, y) = place(dx, -0.25);
                 let name = art.sprite.replace("front", part);
-                canvas.sprite(&name, x, y, look);
-                canvas.sprite(&name, x, y, lit);
+                let upright = |look: Look| {
+                    if object.id < 12 && part == "extra_2" {
+                        Look { rotation: arrow, ..look }
+                    } else {
+                        look
+                    }
+                };
+                canvas.sprite(&name, x, y, upright(look));
+                canvas.sprite(&name, x, y, upright(lit));
             }
         }
         // Rods carry a ring that beats with the music.
@@ -147,8 +166,15 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
             let reach = [31.0, 23.25, 16.25][object.id as usize - 15];
             let (x, y) = place(0.0, reach);
             let size = pose.scale * pose.pulse;
-            let look = Look { scale: (size, size), color: PRIMARY, additive: true, ..base };
+            let look = Look { scale: (size, size), color: pose.palette.primary, additive: true, ..base };
             canvas.sprite(RINGS[pose.ring % RINGS.len()], x, y, look);
+        }
+        // Orbs beat with the music too, and light up when used.
+        36 => {
+            let size = pose.scale * (0.4 + 0.6 * pose.pulse).max(1.1 * pose.flash);
+            let look = Look { scale: (size, size), ..base };
+            canvas.sprite(art.glow, pose.x, pose.y, Look { additive: true, ..look });
+            canvas.sprite(art.sprite, pose.x, pose.y, look);
         }
         142 => {
             let frame = (pose.time * 10.0) as usize % 4 + 1;
@@ -167,7 +193,7 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
                 canvas.sprite("plank_01_color_001", pose.x, pose.y, Look { color: [0.0; 3], ..base });
             }
             canvas.sprite(art.sprite, pose.x, pose.y, look);
-            if matches!(object.id, 62 | 65) {
+            if matches!(object.id, 62 | 65 | 66 | 68) {
                 let (x, y) = place(0.0, 7.25);
                 canvas.sprite("blockOutline_02_001", x, y, base);
             }

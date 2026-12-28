@@ -1,6 +1,10 @@
 //! Reads sprite sheets and bitmap fonts from the player's own Geometry Dash
 //! folder. Nothing from the game is bundled with Tangent.
 
+use crate::{
+    icons::{Piece, read_animations, read_pose},
+    profile::Kind,
+};
 use std::{collections::HashMap, fs, path::PathBuf};
 
 /// The `-uhd` art has four pixels per layout unit.
@@ -52,10 +56,19 @@ pub struct Font {
     kerning: HashMap<(char, char), f32>,
 }
 
+/// How robots and spiders move at each of the four speeds: the name of the
+/// animation, and seconds per step.
+const GAITS: [(&str, [(&str, f32); 4]); 2] = [
+    ("Robot", [("run", 0.026), ("run", 0.026), ("run2", 0.0275), ("run3", 0.0275)]),
+    ("Spider", [("walk", 0.0333), ("run", 0.0333), ("run2", 0.0333), ("run2", 0.0333)]),
+];
+
 pub struct Assets {
     dir: PathBuf,
     frames: HashMap<String, Frame>,
     fonts: HashMap<&'static str, Font>,
+    /// How robots and spiders stand, and the steps of their gaits.
+    poses: [(Vec<Piece>, [Vec<Vec<Piece>>; 4]); 2],
     /// Images loaded since the renderer last collected them, in id order.
     pub pending: Vec<Image>,
     next_id: TextureId,
@@ -73,6 +86,7 @@ impl Assets {
             dir,
             frames: HashMap::new(),
             fonts: HashMap::new(),
+            poses: Default::default(),
             pending: Vec::new(),
             next_id: 0,
         }
@@ -109,8 +123,16 @@ impl Assets {
         self.load_single(name, "hd")
     }
 
+    /// For images that only come in the smallest quality.
+    pub fn load_image_low(&mut self, name: &str) -> Result<(), String> {
+        self.load_single(name, "")
+    }
+
     fn load_single(&mut self, name: &str, quality: &str) -> Result<(), String> {
-        let (texture, w, h) = self.load_png(&format!("{name}-{quality}.png"))?;
+        let (texture, w, h) = {
+            let dash = if quality.is_empty() { "" } else { "-" };
+            self.load_png(&format!("{name}{dash}{quality}.png"))?
+        };
         let frame = Frame {
             texture,
             x: 0.0,
@@ -160,6 +182,33 @@ impl Assets {
         }
         self.fonts.insert(name, font);
         Ok(())
+    }
+
+    pub fn load_poses(&mut self) -> Result<(), String> {
+        for (slot, (name, gaits)) in self.poses.iter_mut().zip(GAITS) {
+            let path = self.dir.join(format!("{name}_AnimDesc.plist"));
+            let text = fs::read_to_string(&path)
+                .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+            let file = read_animations(&text).unwrap_or_default();
+            let rest = read_pose(&file, &format!("{name}_idle_001.png"))
+                .ok_or_else(|| format!("Couldn't read {}: no pose", path.display()))?;
+            let steps = |gait: (&str, f32)| {
+                let step = |i| read_pose(&file, &format!("{name}_{}_{i:03}.png", gait.0));
+                (1..).map_while(step).collect()
+            };
+            *slot = (rest, gaits.map(steps));
+        }
+        Ok(())
+    }
+
+    /// Standing, or some time into running at one of the four speeds.
+    pub fn pose(&self, kind: Kind, running: Option<(usize, f32)>) -> &[Piece] {
+        let which = (kind == Kind::Spider) as usize;
+        let (rest, gaits) = &self.poses[which];
+        let Some((speed, time)) = running else { return rest };
+        let steps = &gaits[speed];
+        let step = (time / GAITS[which].1[speed].1) as usize % steps.len().max(1);
+        steps.get(step).unwrap_or(rest)
     }
 
     pub fn frame(&self, name: &str) -> Option<Frame> {

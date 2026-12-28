@@ -3,6 +3,7 @@
 use crate::{
     render::{Canvas, Look},
     runner::Random,
+    ui::mix,
 };
 use std::{f32::consts::TAU, path::Path};
 
@@ -43,6 +44,13 @@ struct Particle {
 pub struct Emitter {
     settings: Settings,
     color: [f32; 3],
+    /// What the colour turns into over a particle's life.
+    end_color: [f32; 3],
+    /// Turns everything around with the object it belongs to: mirrored
+    /// across, mirrored up and down, then clockwise degrees.
+    aim: (bool, bool, f32),
+    /// Everything falls up.
+    pub upside_down: bool,
     running: bool,
     elapsed: f32,
     owed: f32,
@@ -80,6 +88,9 @@ impl Emitter {
         Ok(Self {
             settings,
             color,
+            end_color: color,
+            aim: (false, false, 0.0),
+            upside_down: false,
             running: false,
             elapsed: 0.0,
             owed: 0.0,
@@ -89,6 +100,11 @@ impl Emitter {
 
     pub fn area(mut self, x: f32, y: f32) -> Self {
         self.settings.area = (x, y);
+        self
+    }
+
+    pub fn cool(mut self, color: [f32; 3]) -> Self {
+        self.end_color = color;
         self
     }
 
@@ -104,6 +120,16 @@ impl Emitter {
     pub fn opacity(mut self, usual: f32, by: f32) -> Self {
         self.settings.opacity = (usual, by);
         self
+    }
+
+    pub fn aim(mut self, flip_x: bool, flip_y: bool, rotation: f32) -> Self {
+        self.aim = (flip_x, flip_y, rotation);
+        self
+    }
+
+    /// Changes the colour of everything it makes.
+    pub fn paint(&mut self, color: [f32; 3]) {
+        (self.color, self.end_color) = (color, color);
     }
 
     pub fn run(&mut self, on: bool) {
@@ -124,10 +150,11 @@ impl Emitter {
 
     pub fn update(&mut self, dt: f32, x: f32, y: f32, random: &mut Random) {
         let s = &self.settings;
+        let pull = if self.upside_down { -s.gravity.1 } else { s.gravity.1 };
         for p in &mut self.particles {
             p.age += dt;
             p.vx += s.gravity.0 * dt;
-            p.vy += s.gravity.1 * dt;
+            p.vy += pull * dt;
             if p.ring.is_none() {
                 p.x += p.vx * dt;
                 p.y += p.vy * dt;
@@ -159,14 +186,23 @@ impl Emitter {
             if life <= 0.0 {
                 continue;
             }
-            let angle = vary(s.angle).to_radians();
+            let turn = |mut angle: f32| {
+                if self.aim.0 {
+                    angle = 180.0 - angle;
+                }
+                if self.aim.1 != self.upside_down {
+                    angle = -angle;
+                }
+                (angle - self.aim.2).to_radians()
+            };
+            let angle = turn(vary(s.angle));
             let speed = vary(s.speed);
             self.particles.push(Particle {
                 x: x + vary((0.0, s.area.0)),
                 y: y + vary((0.0, s.area.1)),
                 vx: angle.cos() * speed,
                 vy: angle.sin() * speed,
-                ring: s.ring.map(|(radius, _)| (vary(s.angle).to_radians(), vary(radius))),
+                ring: s.ring.map(|(radius, _)| (angle, vary(radius))),
                 age: 0.0,
                 life,
                 size: vary(s.size).max(0.0),
@@ -196,7 +232,7 @@ impl Emitter {
                 1.0
             };
             let size = p.size + (s.end_size - p.size) * t;
-            let look = Look { additive, ..Look::tinted(self.color) }
+            let look = Look { additive, ..Look::tinted(mix(self.color, self.end_color, t)) }
                 .opacity(p.opacity * fade);
             canvas.stretch("square02b_001", x - size / 2.0, y - size / 2.0, size, size, look);
         }
@@ -283,6 +319,55 @@ impl Wave {
         let middle = (self.x + dx, self.y + dy);
         for i in (0..SIDES).step_by(2) {
             canvas.shape([middle, point(i), point(i + 1), point(i + 2)], look);
+        }
+    }
+}
+
+const RIBBON_WIDTH: f32 = 8.0;
+
+/// The trail behind a player: points with their ages, how long they last, and
+/// which of the game's trails it is. `ox` and `oy` move it on screen.
+pub fn draw_ribbon(
+    canvas: &mut Canvas, trail: &[(f32, f32, f32)], time: f32, style: u32, color: [f32; 3],
+    (ox, oy): (f32, f32),
+) {
+    // The two edges of the ribbon at each point, square to its direction,
+    // and how far along it is.
+    let mut along = 0.0;
+    let edges: Vec<_> = (0..trail.len())
+        .map(|i| {
+            let (x, y, _) = trail[i];
+            let a = trail[i.saturating_sub(1)];
+            let b = trail[(i + 1).min(trail.len() - 1)];
+            along += (x - a.0).hypot(y - a.1);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let k = RIBBON_WIDTH / 2.0 / dx.hypot(dy).max(0.001);
+            ((x + ox - dy * k, y + oy + dx * k), (x + ox + dy * k, y + oy - dx * k), along)
+        })
+        .collect();
+    let sprite = format!("streak_{:02}_001", style);
+    for (pair, point) in edges.windows(2).zip(trail) {
+        let left = 1.0 - point.2 / time;
+        let look = Look { additive: true, ..Look::tinted(color) };
+        let [(a, b, from), (c, d, to)] = [pair[0], pair[1]];
+        // The trail stopped here, and another one started.
+        if to - from > 60.0 {
+            continue;
+        }
+        if style > 1 {
+            const REPEAT: f32 = 12.0;
+            let start = (from / REPEAT).fract();
+            let end = (start + (to - from) / REPEAT).min(1.0);
+            canvas.strip(&sprite, [a, b, d, c], (start, end), look.opacity(left * 0.8));
+            continue;
+        }
+        // Several widths on top of each other make the sides soft.
+        let look = look.opacity(left * 0.085);
+        for k in [0.0, 0.04, 0.08, 0.12, 0.17, 0.22] {
+            let inner = |a: (f32, f32), b: (f32, f32)| {
+                (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
+            };
+            canvas.shape([inner(a, b), inner(c, d), inner(d, c), inner(b, a)], look);
         }
     }
 }

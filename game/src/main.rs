@@ -2,12 +2,18 @@
 
 mod assets;
 mod audio;
+mod icons;
+mod kit;
 mod level;
 mod menu;
 mod particles;
+mod pause;
 mod physics;
 mod play;
+mod prize;
+mod profile;
 mod render;
+mod rewards;
 mod runner;
 mod scenery;
 mod select;
@@ -16,9 +22,12 @@ mod ui;
 
 use assets::Assets;
 use audio::Audio;
+use kit::Kit;
 use menu::Menu;
-use play::Play;
-use render::{Canvas, HEIGHT, Renderer};
+use play::{LEVELS, Play};
+use profile::Profile;
+use render::{Canvas, Renderer, view};
+use rewards::{Item, Rewards};
 use runner::Runner;
 use select::Select;
 use std::{
@@ -26,13 +35,13 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use ui::Action;
+use ui::{Action, Popup};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    keyboard::{KeyCode, PhysicalKey},
+    keyboard::{KeyCode, ModifiersState, PhysicalKey},
     window::{Fullscreen, Window, WindowId},
 };
 
@@ -56,7 +65,7 @@ fn load(dir: PathBuf) -> Result<Assets, String> {
     // Texture 0 is the renderer's own white pixel.
     assets.reserve_white();
     for sheet in ["GJ_LaunchSheet", "GJ_GameSheet02", "GJ_GameSheet03", "GJ_GameSheet04", "GJ_GameSheet",
-        "GJ_GameSheetGlow", "icons/player_01", "icons/ship_01"] {
+        "GJ_GameSheetGlow", "GJ_ShopSheet"] {
         assets.load_sheet(sheet)?;
     }
     for image in [
@@ -65,12 +74,24 @@ fn load(dir: PathBuf) -> Result<Assets, String> {
         "square02b_001",
         "GJ_progressBar_001",
         "smallDot",
+        "square01_001",
+        "square04_001",
+        "GJ_square01",
+        "GJ_square05",
+        "GJ_button_01",
+        "GJ_button_04",
+        "slidergroove",
+        "sliderBar",
+        "sliderthumb",
+        "sliderthumbsel",
     ] {
         assets.load_image(image)?;
     }
     assets.load_image_hd("GJ_gradientBG")?;
     assets.load_font("bigFont")?;
     assets.load_font("goldFont")?;
+    assets.load_font("chatFont")?;
+    assets.load_poses()?;
     Ok(assets)
 }
 
@@ -79,6 +100,7 @@ enum Scene {
     Menu,
     Select,
     Play,
+    Kit,
 }
 
 struct Game {
@@ -86,6 +108,12 @@ struct Game {
     menu: Menu,
     select: Select,
     play: Option<Play>,
+    kit: Option<Kit>,
+    profile: Profile,
+    rewards: Rewards,
+    /// A message in front of everything.
+    popup: Option<Popup>,
+    pointer: (f32, f32),
     audio: Option<Audio>,
     scene: Scene,
     /// The scene being faded to, and seconds since the fade began.
@@ -95,17 +123,30 @@ struct Game {
 }
 
 impl Game {
-    fn new(assets: Assets, seed: u32, audio: Option<Audio>) -> Self {
-        let runner = Runner::new(assets.dir(), seed);
+    fn new(mut assets: Assets, seed: u32, mut audio: Option<Audio>) -> Self {
+        let mut profile = Profile::load();
+        let rewards = Rewards::load();
+        rewards.check_profile(&mut profile);
+        icons::load_own(&mut assets, &mut profile);
+        if let Some(audio) = &mut audio {
+            audio.set_volumes(profile.music, profile.sound);
+        }
+        let runner = Runner::new(&assets, seed).map_err(|e| eprintln!("{e}")).ok();
         let shape = 16.0 / 9.0;
-        let width = HEIGHT * shape;
-        let mut menu = Menu::new(width, Some(runner));
+        let size = render::view(shape);
+        let mut menu = Menu::new(size, runner);
+        menu.hint = !profile.visited;
         menu.time = (seed % 8) as f32 * 5.0;
         Self {
             assets,
             menu,
-            select: Select::new(width, 0),
+            select: Select::new(size, 0),
             play: None,
+            kit: None,
+            popup: (!profile.accepted).then(|| Popup::notice(size)),
+            profile,
+            rewards,
+            pointer: (0.0, 0.0),
             audio,
             scene: Scene::Menu,
             fade: None,
@@ -115,10 +156,18 @@ impl Game {
 
     fn resize(&mut self, shape: f32) {
         self.shape = shape;
-        self.menu.resize(HEIGHT * shape);
-        self.select.resize(HEIGHT * shape);
+        self.menu.resize(view(shape));
+        self.select.resize(view(shape));
         if let Some(play) = &mut self.play {
             play.resize(shape);
+        }
+        if let Some(kit) = &mut self.kit {
+            kit.resize(view(shape));
+        }
+        if self.popup.as_ref().is_some_and(Popup::is_notice) {
+            self.popup = Some(Popup::notice(view(shape)));
+        } else {
+            self.popup = None;
         }
     }
 
@@ -126,7 +175,7 @@ impl Game {
     fn view(&self) -> (f32, f32) {
         match &self.play {
             Some(play) if self.scene == Scene::Play => play.view(),
-            _ => (HEIGHT * self.shape, HEIGHT),
+            _ => view(self.shape),
         }
     }
 
@@ -141,9 +190,22 @@ impl Game {
                 self.fade = None;
             }
         }
+        if let Some(popup) = &mut self.popup {
+            popup.update(dt);
+        }
+        if self.rewards.update(dt)
+            && let Some(audio) = &self.audio
+        {
+            audio.play_sound(self.assets.dir(), "achievement_01.ogg");
+        }
         match self.scene {
+            Scene::Kit => {
+                if let Some(kit) = &mut self.kit {
+                    kit.update(&mut self.assets, dt);
+                }
+            }
             Scene::Menu => {
-                self.menu.update(dt, HEIGHT * self.shape);
+                self.menu.update(dt, view(self.shape).0);
                 if let Some(runner) = &mut self.menu.runner {
                     runner.load(&mut self.assets);
                 }
@@ -153,14 +215,43 @@ impl Game {
                 if let Some(play) = &mut self.play {
                     play.update(&self.assets, dt, self.audio.as_mut());
                 }
+                self.collect_news();
             }
+        }
+    }
+
+    /// Counts what happened in the level, and hands out rewards when an
+    /// attempt begins, and when the level is finished.
+    fn collect_news(&mut self) {
+        let Some((news, finished)) = self.play.as_mut().map(Play::take_news) else { return };
+        let stats = &mut self.rewards.stats;
+        stats.jumps += news.jumps;
+        stats.attempts += news.attempts;
+        let close = news.close_call && !stats.close_call;
+        stats.close_call |= news.close_call;
+        if finished || close || news.attempts > 0 {
+            self.rewards.check(&mut self.assets);
         }
     }
 
     /// Switches scenes while the screen is black.
     fn enter(&mut self, scene: Scene) {
+        if let Some(kit) = self.kit.take() {
+            self.profile = kit.profile;
+        }
+        if scene == Scene::Kit {
+            if !self.profile.visited {
+                self.profile.visited = true;
+                self.profile.save();
+            }
+            self.menu.hint = false;
+            self.kit = Some(Kit::new(&self.assets, &self.profile, view(self.shape)));
+        }
         if scene == Scene::Play {
-            match Play::new(&self.assets, self.shape, self.audio.is_some()) {
+            let number = self.select.page().min(LEVELS.len() - 1) as u32 + 1;
+            play::load_effects(&mut self.assets, &self.profile);
+            let sound = self.audio.is_some();
+            match Play::new(&self.assets, number, &self.profile, self.shape, sound) {
                 Ok(play) => {
                     play.begin(self.audio.as_mut());
                     self.play = Some(play);
@@ -171,8 +262,10 @@ impl Game {
                     return;
                 }
             }
-        } else if let Some(play) = self.play.take() {
-            self.select.progress = play.progress;
+        } else if self.play.take().is_some() {
+            // Jumps since the last attempt began.
+            self.rewards.save();
+            self.select.refresh();
             self.menu_music();
         }
         self.scene = scene;
@@ -186,10 +279,16 @@ impl Game {
         }
     }
 
+    fn typing(&self) -> bool {
+        self.kit.as_ref().is_some_and(Kit::typing)
+    }
+
     /// Jumps, or lets go. Returns false while a menu is in the way.
     fn jump(&mut self, down: bool) -> bool {
         match &mut self.play {
-            Some(play) if self.scene == Scene::Play && !play.in_menu() => {
+            Some(play)
+                if self.scene == Scene::Play && !play.in_menu() && self.popup.is_none() =>
+            {
                 play.press(down);
                 true
             }
@@ -207,6 +306,36 @@ impl Game {
         match action {
             Action::Nothing => {}
             Action::Quit => return true,
+            Action::AskQuit => self.popup = Some(Popup::quit(view(self.shape))),
+            Action::Locked => self.popup = Some(Popup::locked(view(self.shape))),
+            Action::ClosePopup => self.popup = None,
+            Action::AcceptNotice => {
+                self.popup = None;
+                self.profile.accepted = true;
+                self.profile.save();
+            }
+            Action::Link(address) => {
+                browse(address);
+                self.rewards.visit(address);
+                self.rewards.check(&mut self.assets);
+            }
+            // The original opens the store to be rated, and says thanks.
+            Action::Explain(Item::Icon(profile::Kind::Cube, 13)) => {
+                return self.act(Action::Link(rewards::STORE));
+            }
+            Action::Explain(item) => {
+                item.load(&mut self.assets);
+                if let Some(unlock) = self.rewards.unlock(item) {
+                    self.popup = Some(Popup::unlock(view(self.shape), item, unlock));
+                }
+            }
+            Action::OpenKit => go(Scene::Kit),
+            Action::SaveProfile => {
+                if let Some(kit) = &self.kit {
+                    self.profile = kit.profile.clone();
+                    self.profile.save();
+                }
+            }
             Action::OpenLevels => go(Scene::Select),
             Action::OpenMenu => go(Scene::Menu),
             Action::PreviousPage => self.select.turn(-1),
@@ -222,30 +351,91 @@ impl Game {
                     play.retry(self.audio.as_mut());
                 }
             }
+            Action::RetryAll => {
+                if let Some(play) = &mut self.play {
+                    play.retry_all(self.audio.as_mut());
+                }
+            }
+            Action::Practice => {
+                if let Some(play) = &mut self.play {
+                    play.toggle_practice(&self.assets, self.audio.as_mut());
+                }
+            }
+            Action::PlaceCheckpoint => {
+                if let Some(play) = &mut self.play {
+                    play.place_checkpoint();
+                }
+            }
+            Action::RemoveCheckpoint => {
+                if let Some(play) = &mut self.play {
+                    play.remove_checkpoint();
+                }
+            }
+            Action::Peek => {
+                if let Some(play) = &mut self.play {
+                    play.peek();
+                }
+            }
         }
         false
     }
 
     fn pointer(&mut self, x: f32, y: f32) {
+        self.pointer = (x, y);
+        if let Some(popup) = &mut self.popup {
+            popup.buttons.drag(&self.assets, x, y);
+            return;
+        }
         match self.scene {
+            Scene::Kit => {
+                if let Some(kit) = &mut self.kit {
+                    kit.buttons.drag(&self.assets, x, y);
+                }
+            }
             Scene::Menu => self.menu.buttons.drag(&self.assets, x, y),
-            Scene::Select => self.select.pointer(&self.assets, x, y, HEIGHT * self.shape),
+            Scene::Select => self.select.pointer(&self.assets, x, y),
             Scene::Play => {
-                if let Some(play) = &mut self.play {
-                    play.buttons.drag(&self.assets, x, y);
+                if let Some((music, sound)) =
+                    self.play.as_mut().and_then(|play| play.point(&self.assets, x, y))
+                {
+                    self.set_volumes(music, sound);
                 }
             }
         }
     }
 
+    fn set_volumes(&mut self, music: f32, sound: f32) {
+        (self.profile.music, self.profile.sound) = (music, sound);
+        if let Some(play) = &mut self.play {
+            play.set_volumes(music, sound);
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.set_volumes(music, sound);
+        }
+    }
+
     fn click(&mut self, down: bool, x: f32, y: f32) -> bool {
+        if let Some(popup) = &mut self.popup {
+            if down {
+                popup.buttons.press(&self.assets, x, y);
+                return false;
+            }
+            let action = popup.buttons.release();
+            return self.act(action);
+        }
         if self.jump(down) {
             return false;
         }
         let action = match (self.scene, down) {
             (_, true) if self.fade.is_some() => Action::Nothing,
             (Scene::Menu, true) => {
-                self.menu.buttons.press(&self.assets, x, y);
+                if !self.menu.buttons.press(&self.assets, x, y) && self.menu.press_runner(x, y) {
+                    if let Some(audio) = &self.audio {
+                        audio.play_sound(self.assets.dir(), "explode_11.ogg");
+                    }
+                    self.rewards.stats.kills += 1;
+                    self.rewards.check(&mut self.assets);
+                }
                 Action::Nothing
             }
             (Scene::Select, true) => {
@@ -254,19 +444,60 @@ impl Game {
             }
             (Scene::Menu, false) => self.menu.buttons.release(),
             (Scene::Select, false) => self.select.release(),
-            (Scene::Play, _) => match &mut self.play {
-                Some(play) if down => {
-                    play.buttons.press(&self.assets, x, y);
+            (Scene::Kit, _) => match &mut self.kit {
+                Some(kit) if down => {
+                    kit.press(&self.assets, x, y);
                     Action::Nothing
                 }
-                Some(play) => play.buttons.release(),
+                Some(kit) => kit.release(x, y, &self.rewards),
+                None => Action::Nothing,
+            },
+            (Scene::Play, _) => match &mut self.play {
+                Some(play) if down => {
+                    play.point_down(&self.assets, x, y);
+                    // A press on a slider moves it right away.
+                    if let Some((music, sound)) = play.point(&self.assets, x, y) {
+                        self.set_volumes(music, sound);
+                    }
+                    Action::Nothing
+                }
+                Some(play) => {
+                    let action = play.point_up();
+                    if play.paused() {
+                        self.profile.save();
+                    }
+                    action
+                }
                 None => Action::Nothing,
             },
         };
         self.act(action)
     }
 
-    fn key(&mut self, key: KeyCode, down: bool) -> bool {
+    /// The original's own keys, as listed in its settings.
+    fn key(&mut self, key: KeyCode, text: Option<&str>, control: bool, down: bool) -> bool {
+        if let (Some(popup), true) = (&self.popup, down) {
+            let action = match key {
+                // The notice only goes away by accepting it.
+                KeyCode::Escape if popup.is_notice() => Action::Quit,
+                KeyCode::Escape => Action::ClosePopup,
+                KeyCode::Space | KeyCode::Enter if popup.is_notice() => Action::Nothing,
+                KeyCode::Space | KeyCode::Enter => Action::ClosePopup,
+                _ => Action::Nothing,
+            };
+            return self.act(action);
+        }
+        if let (Scene::Kit, Some(kit), true) = (self.scene, &mut self.kit, down)
+            && kit.typing()
+        {
+            match key {
+                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Escape => kit.stop_typing(),
+                KeyCode::Backspace => kit.type_name(None),
+                _ if !control => kit.type_name(Some(text.unwrap_or(""))),
+                _ => {}
+            }
+            return self.act(Action::SaveProfile);
+        }
         if matches!(key, KeyCode::Space | KeyCode::ArrowUp | KeyCode::KeyW) && self.jump(down) {
             return false;
         }
@@ -276,23 +507,41 @@ impl Game {
         if let (Scene::Play, Some(play)) = (self.scene, &mut self.play) {
             let action = match key {
                 KeyCode::Escape if play.in_menu() && !play.paused() => Action::OpenLevels,
+                KeyCode::Escape if play.paused() => Action::OpenLevels,
                 KeyCode::Escape => {
-                    play.set_paused(!play.paused(), self.audio.as_mut());
+                    play.set_paused(true, self.audio.as_mut());
+                    Action::Nothing
+                }
+                KeyCode::KeyR if control => Action::RetryAll,
+                KeyCode::KeyR if !play.in_menu() => Action::Retry,
+                KeyCode::KeyZ => Action::PlaceCheckpoint,
+                KeyCode::KeyX => Action::RemoveCheckpoint,
+                KeyCode::KeyP => {
+                    play.toggle_boxes();
                     Action::Nothing
                 }
                 KeyCode::Space | KeyCode::Enter if play.paused() => Action::Resume,
-                KeyCode::Space | KeyCode::Enter if play.in_menu() => Action::Retry,
+                KeyCode::Space | KeyCode::Enter if play.in_menu() => Action::RetryAll,
                 _ => Action::Nothing,
             };
             return self.act(action);
         }
         let action = match (self.scene, key) {
-            (Scene::Menu, KeyCode::Escape) => Action::Quit,
+            (Scene::Menu, KeyCode::Escape) => Action::AskQuit,
+            (Scene::Kit, KeyCode::Escape) => {
+                let closed = self.kit.as_mut().is_some_and(Kit::back);
+                if closed { Action::Nothing } else { Action::OpenMenu }
+            }
+            (Scene::Kit, KeyCode::ArrowLeft | KeyCode::KeyA | KeyCode::ArrowRight | KeyCode::KeyD) => {
+                if let Some(kit) = &mut self.kit {
+                    let back = matches!(key, KeyCode::ArrowLeft | KeyCode::KeyA);
+                    kit.turn(if back { -1 } else { 1 });
+                }
+                Action::Nothing
+            }
             (Scene::Menu, KeyCode::Space | KeyCode::Enter) => Action::OpenLevels,
             (Scene::Select, KeyCode::Escape) => Action::OpenMenu,
-            (Scene::Select, KeyCode::Space | KeyCode::Enter) if self.select.page() == 0 => {
-                Action::PlayLevel
-            }
+            (Scene::Select, KeyCode::Space | KeyCode::Enter) => self.select.play(),
             (Scene::Select, KeyCode::ArrowLeft | KeyCode::KeyA) => Action::PreviousPage,
             (Scene::Select, KeyCode::ArrowRight | KeyCode::KeyD) => Action::NextPage,
             _ => Action::Nothing,
@@ -300,26 +549,58 @@ impl Game {
         self.act(action)
     }
 
-    fn draw(
-        menu: &Menu,
-        select: &Select,
-        play: Option<&Play>,
-        scene: Scene,
-        fade: Option<f32>,
-        canvas: &mut Canvas,
-    ) {
-        match scene {
-            Scene::Menu => menu.draw(canvas),
-            Scene::Select => select.draw(canvas),
+    fn draw(screens: &Screens, canvas: &mut Canvas) {
+        match screens.scene {
+            Scene::Menu => screens.menu.draw(canvas),
+            Scene::Select => screens.select.draw(canvas),
             Scene::Play => {
-                if let Some(play) = play {
+                if let Some(play) = screens.play {
                     play.draw(canvas);
                 }
             }
+            Scene::Kit => {
+                if let Some(kit) = screens.kit {
+                    kit.draw(canvas, screens.rewards);
+                }
+            }
         }
-        if let Some(since) = fade {
+        if let Some(popup) = screens.popup {
+            popup.draw(canvas);
+        }
+        screens.rewards.draw(canvas);
+        if let Some(since) = screens.fade {
             canvas.fill([0.0; 3], 1.0 - ((since - FADE).abs() / FADE).min(1.0));
         }
+    }
+}
+
+/// Everything that can be drawn, apart from the assets it's drawn with.
+struct Screens<'a> {
+    menu: &'a Menu,
+    select: &'a Select,
+    play: Option<&'a Play>,
+    kit: Option<&'a Kit>,
+    popup: Option<&'a Popup>,
+    rewards: &'a Rewards,
+    scene: Scene,
+    fade: Option<f32>,
+}
+
+/// Opens a page in the player's own browser.
+fn browse(address: &str) {
+    let mut command = if cfg!(target_os = "windows") {
+        let mut command = std::process::Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    match command.arg(address).spawn() {
+        // Waits for it elsewhere, so it doesn't linger as a dead process.
+        Ok(mut child) => _ = std::thread::spawn(move || child.wait()),
+        Err(e) => eprintln!("Couldn't open {address}: {e}"),
     }
 }
 
@@ -335,6 +616,7 @@ struct App {
     view: Option<View>,
     last: Instant,
     cursor: (f32, f32),
+    keys: ModifiersState,
     error: Option<String>,
 }
 
@@ -380,9 +662,19 @@ impl App {
         };
         let target = frame.texture.create_view(&Default::default());
         let size = self.game.view();
-        let Game { assets, menu, select, play, scene, fade, .. } = &mut self.game;
+        let Game { assets, menu, select, play, kit, popup, rewards, scene, fade, .. } = &mut self.game;
+        let screens = Screens {
+            menu,
+            select,
+            play: play.as_ref(),
+            kit: kit.as_ref(),
+            popup: popup.as_ref(),
+            rewards,
+            scene: *scene,
+            fade: fade.map(|f| f.1),
+        };
         view.renderer.draw(&target, assets, size, |canvas| {
-            Game::draw(menu, select, play.as_ref(), *scene, fade.map(|f| f.1), canvas)
+            Game::draw(&screens, canvas)
         });
         view.window.pre_present_notify();
         view.renderer.queue.present(frame);
@@ -426,8 +718,9 @@ impl ApplicationHandler for App {
                 let (x, y) = self.cursor;
                 quit = self.game.click(state == ElementState::Pressed, x, y);
             }
+            WindowEvent::ModifiersChanged(keys) => self.keys = keys.state(),
             WindowEvent::KeyboardInput { event, .. }
-                if !event.repeat =>
+                if !event.repeat || self.game.typing() =>
             {
                 let down = event.state == ElementState::Pressed;
                 match (event.physical_key, &self.view) {
@@ -436,7 +729,10 @@ impl ApplicationHandler for App {
                         view.window
                             .set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
                     }
-                    (PhysicalKey::Code(key), _) => quit = self.game.key(key, down),
+                    (PhysicalKey::Code(key), _) => {
+                        let text = event.text.as_deref();
+                        quit = self.game.key(key, text, self.keys.control_key(), down);
+                    }
                     _ => {}
                 }
             }
@@ -495,6 +791,7 @@ fn run() -> Result<(), String> {
         view: None,
         last: Instant::now(),
         cursor: (0.0, 0.0),
+        keys: ModifiersState::empty(),
         error: None,
     };
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;

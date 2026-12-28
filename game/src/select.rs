@@ -2,9 +2,9 @@
 
 use crate::{
     assets::Assets,
-    play::Progress,
-    render::{Canvas, HEIGHT, Look, PLAIN},
-    ui::{Action, Button, Buttons, draw_ground, elastic_out, mix, rgb},
+    play::{LEVELS, Progress},
+    render::{Canvas, HEIGHT, Look, PLAIN, View},
+    ui::{Action, Button, Buttons, draw_ground, draw_lock, elastic_out, mix, rgb},
 };
 
 const GROUND: f32 = 50.0;
@@ -62,6 +62,14 @@ const PAGES: [Page; 24] = [
     ComingSoon,
 ];
 
+/// What finishing the level with this position is worth.
+pub fn stars_and_orbs(page: usize) -> (u32, u32) {
+    match PAGES[page] {
+        Level(_, stars, orbs, _) => (stars, orbs),
+        _ => (0, 0),
+    }
+}
+
 pub struct Select {
     pub buttons: Buttons,
     /// Position in pages. Keeps counting past the ends, so wrapping is seamless.
@@ -74,11 +82,13 @@ pub struct Select {
     card: bool,
     time: f32,
     width: f32,
-    pub progress: Progress,
+    /// How far the middle is above its usual height.
+    up: f32,
+    progress: [Progress; LEVELS.len()],
 }
 
 impl Select {
-    pub fn new(width: f32, page: i32) -> Self {
+    pub fn new(view: View, page: i32) -> Self {
         let mut this = Self {
             buttons: Buttons::default(),
             position: page as f32,
@@ -88,28 +98,44 @@ impl Select {
             drag: None,
             card: false,
             time: 0.0,
-            width,
-            progress: Progress::load(),
+            width: 0.0,
+            up: 0.0,
+            progress: std::array::from_fn(|i| Progress::load(i as u32 + 1)),
         };
-        this.resize(width);
+        this.resize(view);
         this
     }
 
-    pub fn resize(&mut self, width: f32) {
-        self.width = width;
+    pub fn resize(&mut self, (width, height): View) {
+        let up = (height - HEIGHT) / 2.0;
+        (self.width, self.up) = (width, up);
         use Action::*;
         self.buttons = Buttons::default();
         self.buttons.list = vec![
-            Button::new("GJ_arrow_01_001", 25.0, 298.0, 1.0, OpenMenu),
-            Button::new("navArrowBtn_001", 25.0, 160.0, 1.0, PreviousPage).flipped(),
-            Button::new("navArrowBtn_001", width - 25.0, 160.0, 1.0, NextPage),
-            Button::new("GJ_infoIcon_001", width - 20.0, 300.0, 1.0, Nothing),
-            Button::new("sideBtn_death_001", width - 20.0, 260.0, 1.0, Nothing),
+            Button::new("GJ_arrow_01_001", 25.0, 298.0 + up * 2.0, 1.0, OpenMenu),
+            Button::new("navArrowBtn_001", 25.0, 160.0 + up, 1.0, PreviousPage).flipped(),
+            Button::new("navArrowBtn_001", width - 25.0, 160.0 + up, 1.0, NextPage),
+            Button::new("GJ_infoIcon_001", width - 20.0, 300.0 + up * 2.0, 1.0, Locked),
+            Button::new("sideBtn_death_001", width - 20.0, 260.0 + up * 2.0, 1.0, Locked),
         ];
     }
 
     pub fn page(&self) -> usize {
         self.target.rem_euclid(PAGES.len() as i32) as usize
+    }
+
+    /// What happens when the level on this page is chosen.
+    pub fn play(&self) -> Action {
+        match PAGES[self.page()] {
+            _ if self.page() < LEVELS.len() => Action::PlayLevel,
+            ComingSoon => Action::Nothing,
+            _ => Action::Locked,
+        }
+    }
+
+    /// Reads the results again after a level.
+    pub fn refresh(&mut self) {
+        self.progress = std::array::from_fn(|i| Progress::load(i as u32 + 1));
     }
 
     pub fn turn(&mut self, by: i32) {
@@ -131,24 +157,25 @@ impl Select {
     pub fn press(&mut self, assets: &Assets, x: f32, y: f32) {
         if !self.buttons.press(assets, x, y) {
             self.drag = Some((x, self.position));
-            let (dx, dy) = ((x - self.width / 2.0).abs(), (y - 220.0).abs());
+            let (dx, dy) = ((x - self.width / 2.0).abs(), (y - self.up - 220.0).abs());
             self.card = dx < 170.0 && dy < 47.5;
         }
     }
 
-    pub fn pointer(&mut self, assets: &Assets, x: f32, y: f32, width: f32) {
+    pub fn pointer(&mut self, assets: &Assets, x: f32, y: f32) {
         self.buttons.drag(assets, x, y);
         if let Some((start, position)) = self.drag {
-            self.position = position - (x - start) / width;
+            self.position = position - (x - start) / self.width;
         }
     }
 
     pub fn release(&mut self) -> Action {
         if self.drag.take().is_some() {
             let moved = self.position - self.target as f32;
-            // A tap on the first level's card, rather than a drag, plays it.
-            if moved.abs() < 0.01 && self.card && self.page() == 0 {
-                return Action::PlayLevel;
+            // A tap on the card, rather than a drag, plays the level.
+            if moved.abs() < 0.01 && self.card {
+                self.turn(0);
+                return self.play();
             }
             self.turn(if moved > 0.1 {
                 1
@@ -172,20 +199,22 @@ impl Select {
         let part = self.position - first as f32;
         let color = mix(Self::color(first), Self::color(first + 1), part);
 
-        canvas.stretch("GJ_gradientBG", 0.0, 0.0, width, HEIGHT, Look::tinted(color));
+        canvas.stretch("GJ_gradientBG", 0.0, 0.0, width, canvas.height, Look::tinted(color));
+        canvas.stick(1.0);
         draw_ground(canvas, GROUND, 0.0, color);
         for page in [first, first + 1] {
             canvas.shift_x = (page as f32 - self.position) * width;
             if canvas.shift_x.abs() < width {
                 let number = page.rem_euclid(PAGES.len() as i32) as usize;
-                let progress = if number == 0 { self.progress } else { Progress::default() };
+                let progress = self.progress.get(number).copied();
                 draw_page(canvas, &PAGES[number], self.time, progress);
             }
         }
         canvas.shift_x = 0.0;
+        canvas.stick(0.0);
 
         let mid = width / 2.0;
-        canvas.sprite("GJ_topBar_001", mid, HEIGHT - 17.0, PLAIN);
+        canvas.sprite("GJ_topBar_001", mid, canvas.height - 17.0, PLAIN);
         canvas.sprite("GJ_sideArt_001", 34.75, 34.25, PLAIN);
         canvas.sprite("GJ_sideArt_001", width - 34.75, 34.25, PLAIN.flip_x());
         canvas.text(FONT, "Download the soundtrack", mid, 35.0, 0.5, PLAIN);
@@ -197,7 +226,7 @@ impl Select {
         for (i, button) in self.buttons.list.iter().enumerate() {
             // Ordinary levels have a death-effect button; the special pages don't.
             if i != 4 || !matches!(PAGES[self.page()], Tower | ComingSoon) {
-                button.draw(canvas);
+                button.draw(canvas, 0.0);
             }
         }
     }
@@ -232,12 +261,15 @@ fn draw_tower(canvas: &mut Canvas, mid: f32, time: f32) {
     }
 }
 
-fn draw_page(canvas: &mut Canvas, page: &Page, time: f32, progress: Progress) {
+fn draw_page(canvas: &mut Canvas, page: &Page, time: f32, progress: Option<Progress>) {
+    let ready = progress.is_some();
+    let progress = progress.unwrap_or_default();
     let mid = canvas.width / 2.0;
     let dark = Look::tinted([0.0; 3]).opacity(125.0 / 255.0);
     match *page {
         Tower => {
             draw_tower(canvas, mid, time);
+            draw_lock(canvas, mid + 60.0, 120.0, 1.0);
             return;
         }
         ComingSoon => {
@@ -263,7 +295,7 @@ fn draw_page(canvas: &mut Canvas, page: &Page, time: f32, progress: Progress) {
             let half = canvas.assets.text_width(FONT, &stars) / 4.0;
             canvas.text(FONT, &stars, star - 13.0 - half, 255.0, 0.5, PLAIN);
 
-            let orbs = format!("0/{orbs}");
+            let orbs = format!("{}/{orbs}", progress.orbs(orbs));
             let half = canvas.assets.text_width(FONT, &orbs) * 0.2;
             canvas.text(FONT, &orbs, mid - 161.2 + half, 184.5, 0.4, PLAIN);
             let icon = mid - 161.2 + half * 2.0 + 9.6;
@@ -284,11 +316,18 @@ fn draw_page(canvas: &mut Canvas, page: &Page, time: f32, progress: Progress) {
         }
         Tower | ComingSoon => {}
     }
-    for (label, y, done) in [("Normal Mode", 130.0, progress.best), ("Practice Mode", 80.0, 0)] {
+    if !ready && matches!(page, Level(..)) {
+        draw_lock(canvas, mid - 158.0, 254.0, 1.0);
+    }
+    let bars = [
+        ("Normal Mode", 130.0, progress.best, rgb(0, 255, 0)),
+        ("Practice Mode", 80.0, progress.practice, rgb(0, 255, 255)),
+    ];
+    for (label, y, done, color) in bars {
         canvas.sprite("GJ_progressBar_001", mid, y, dark);
         canvas.text(FONT, label, mid, y + 20.0, 0.5, PLAIN);
         if done > 0 {
-            canvas.progress("GJ_progressBar_001", mid, y, done as f32 / 100.0, rgb(0, 255, 0));
+            canvas.progress("GJ_progressBar_001", mid, y, done as f32 / 100.0, color);
         }
         canvas.text(FONT, &format!("{done}%"), mid, y, 0.5, PLAIN);
     }

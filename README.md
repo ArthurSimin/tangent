@@ -23,17 +23,21 @@
 <p align="center"><i>Everything above is Tangent itself, playing Stereo Madness with all three coins.</i></p>
 
 > [!IMPORTANT]
-> Tangent plays one level so far, and you need your own copy of Geometry Dash. The program contains none of the
+> Tangent plays the first four levels so far, and you need your own copy of Geometry Dash. The program contains none of the
 > game's art, music or levels: it reads them from your installation, and never changes anything there.
 
 ## What works
 
 - The main menu and the level selector
-- **Stereo Madness**, start to finish: cube, ship, portals, all three coins, the
-  ending and your saved best
+- **Stereo Madness**, **Back On Track**, **Polargeist** and **Dry Out**, start to finish: cube, ship, pads,
+  orbs, gravity, all the coins, the ending and your saved best
+- Practice mode, with checkpoints
+- The pause menu, with the original's keys
+- The Icon Kit, with icons, trails, death effects and colours to unlock by playing
 - A launcher that finds Geometry Dash in your Steam libraries
 
-Other levels, practice mode, the icon kit, the editor and everything online aren't there yet.
+The other levels, the settings, the shops, the editor and everything online aren't there yet. In the game, a
+small lock marks what doesn't work.
 
 ## How it improves on the original
 
@@ -73,11 +77,11 @@ The same recorded inputs were played in both games, and all 5,196 frames of vide
 ## Goals
 
 1. Add settings
-2. Fix ship trail alignment
-3. Improve the pause menu's animation to match Geometry Dash exactly
+2. ~~Fix ship trail alignment~~ (done in 1.1)
+3. ~~Improve the pause menu's animation to match Geometry Dash exactly~~ (done in 1.1)
 4. Remove coin sounds
 5. Add an AI MCP
-6. Add every main level
+6. Add every main level (4 of 22 so far)
 
 Every new goal is either an idea from me (Arthur) or one from the community! Progress is tracked in
 [GOALS.MD](GOALS.MD), and you can [suggest one](../../issues/new). Finished work is listed in the
@@ -173,6 +177,12 @@ launcher:
 |---|---|
 | Jump, or fly up | Click, Space, Up or W |
 | Pause | Escape |
+| Leave the level, from the pause menu | Escape |
+| Restart | R |
+| Restart and clear checkpoints | Ctrl+R |
+| Place or remove a checkpoint, in practice | Z or X |
+| Show hitboxes, in practice | P |
+| Turn pages | Left and Right, or A and D |
 | Full screen | F11 |
 
 ## License

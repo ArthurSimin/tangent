@@ -1,0 +1,649 @@
+Complete 40 Demon difficulty levels in Normal mode|Give me a Challenge!|b10
+You can [bfind] this {} in a secret [ychest]!|Secret Chest|b100 b101 b109 b115 b21 b39 b42 b56 b58 b69 b73 b74 b84 b85 b87 b88 b89 b99 m23 m24 m25 m32 m33 m34 m35 m36 m37 m46 m49 m55 m58 m67 m7 m71 m73 m76 m92 m95 m97 m99 n11 n13 n18 n19 n2 n21 n23 n25 n31 n32 n33 n35 n40 n47 n48 n49 n50 n52 n53 n55 n58 n59 n60 n66 n67 n7 n71 n78 n79 n81 n83 n84 n87 n95 n99 c112 c114 c115 c116 c137 c155 c157 c163 c166 c167 c170 c171 c175 c176 c177 c179 c180 c183 c187 c189 c192 c202 c204 c212 c218 c228 c245 c249 c255 c256 c258 c259 c260 c261 c264 c265 c269 c273 c278 c280 c281 c282 c283 c285 c287 c289 c291 c293 c294 c295 c298 c300 c301 c302 c313 c317 c318 c322 c323 c328 c330 c331 c333 c334 c335 c336 c338 c340 c345 c348 c349 c350 c353 c355 c356 c357 c361 c366 c367 c373 c374 c376 c380 c382 c383 c384 c386 c389 c391 c392 c393 c398 c402 c404 c405 c406 c410 c414 c418 c419 c420 c426 c428 c432 c437 c441 c461 c97 d14 d15 d3 r10 r26 r27 r30 r36 r44 r50 r59 r61 r64 r67 s110 s112 s116 s118 s132 s133 s135 s136 s138 s139 s147 s160 s165 s169 s26 s51 s55 s59 s64 s69 s71 s72 s73 s82 s83 s84 s85 s89 s97 p17 p30 p31 p33 p34 p41 p47 p48 p52 p59 p61 p62 p63 p7 g11 g13 g14 g20 g24 g28 g29 g35 g4 g43 g5 u103 u106 u118 u123 u126 u142 u143 u19 u39 u42 u43 u53 u56 u58 u61 u66 u67 u68 u77 u81 u87 u94 u96 u97 u99 w16 w34 w42 w47 w54 w57 w67 w71 w73 w76 w79 w88 w91 w95 w96
+Collect 100 Light Shards|Light Master|b102
+Complete the World gauntlet|Special Chest|b103
+Collect all 3 Secret Coins on Tower level 3|Well Met!|b104
+Reach Path of Metal Rank 4|Cast Crusader|b105
+Collect 15 of each Tier 2 Shard|Bonus Novice|b106
+There may or may not exist a [yshop] where you can [bbuy] this {}.|Secret Shop|b107 b25 b60 m105 m52 m65 m80 n24 n42 n69 n70 n73 c110 c136 c206 c225 c229 c85 c94 c96 d13 d16 r14 r45 s137 s58 s77 p3 p58 p69 t7 g12 g27 u104 u21 u83 w18 w78
+Collect 6,000 Moons|Yeah, Platformer is my thing|b108
+Collect 140 User Coins|Where did you get those?|b11
+Reach Path of Poison Rank 9|Plague Overlord|b110
+Collect 600 Moons|NOPE, JUST THE MOON|b111
+You can [bbuy] this {} in the [ydiamond shop]!|Diamond Shop|b112 b113 b116 b53 b55 b81 b98 m21 m28 m48 m54 m84 m94 n17 n36 n54 n92 n96 n98 c181 c186 c196 c203 c250 c263 c290 c314 c421 c443 c450 c456 c463 c464 c465 c471 c474 c478 d18 j5 r34 r49 r51 r62 r63 s125 s129 s131 s168 s62 s63 s66 s81 s87 p22 p29 p54 p60 p64 p65 p66 g10 g30 g40 g41 g42 u100 u140 u141 u149 u45 u52 u78 u80 w56 w65 w75 w80 w82 w87
+You can [bfind] this {} in a special [ychest]!|Special Chest|b114 b23 b41 b44 b63 b90 b91 m69 m78 n72 c103 c104 c106 c111 c149 c150 c151 c152 c153 c154 c160 c210 c216 c231 c309 c343 c390 c409 c440 c445 c483 c485 d12 j6 j8 r37 s121 s146 s155 s158 s50 s52 s53 p40 g17 u116 u138 u147 u27 u36 u63 w44 w55 w83 w92
+Do 135,000 attempts|THIS COULD BECOME A MEME|b117
+Collect 7,500 Moons|Moons > Stars|b118
+A secret is required|WickedSick!|b12
+Jump 100,000 times|Can't stop jumping!!!|b13
+Collect 105 Secret Coins|These are pretty heavy|b14
+Complete 40 Map Packs|40, not bad...|b15
+Collected 40 User Coins|I feel rich!|b16
+Collect 90 User Coins|Got coins?|b17
+Collect 190 User Coins|Will you ever be satisfied?|b18
+You can [bbuy] this {} in the [yshop]!|Shop|b19 b20 b40 b57 m56 m66 m75 m83 m86 m93 n41 n65 n80 n91 n97 c102 c107 c109 c113 c140 c162 c191 c73 c77 c79 c86 d11 d8 r12 r33 s27 p18 p2 t5 t6 g7 u23 u25 u40 w21 w35 w38
+Collect 10 Secret Coins|Maybe behind that block?|b2
+Collect 5 Poison Shards|Poison Recruit|b22
+Collect 15 Fire Shards|FIRE APPRENTICE|b24
+Collect 15 Ice Shards|Ice Apprentice|b26
+Collect 6,000 Stars|Why so many?|b27
+Collect 900 User Coins|Congratulations, you have them all!|b28
+Collect 425 User Coins|Who has this many coins?|b29
+Collect 35 Secret Coins|They stole it from us!|b3
+You can [bbuy] this {} in the [ycommunity shop]!|Community Shop|b30 b31 b32 b33 b34 b35 b36 b37 b38 c117 c118 c119 c120 c121 c122 c123 c124 c125 c126 c127 c128 c129 c130 c131 c132 c133 c134 c135 r18 r19 r20 r21 r22 r23 r24 r25 s36 s37 s38 s39 s40 s41 s42 s43 s44 s45 s46 s47 s48 p11 p12 p13 p14 p15 p16 u29 u30 u31 u32 u33 u34 u35 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33
+Collect 50 Secret Coins|My Precious...|b4
+Complete the Magic gauntlet|Special Chest|b43
+Complete 100 Demon difficulty levels in Normal mode|Is it over yet?|b45
+Do 185,000 attempts|Take a break!|b46
+This {} can be [bunlocked] in update [y2.21].|Wait for it|b47 b51 b95 c169 c220 c254 c337 c363 c375 c379 c412 c451 s157 s167 p27 u112 u113 u115 u125 u129 u49
+This {} can be [bunlocked] in update [y2.21].|ALMOST THERE|b48 c257 c400 c462 s120 s124 s152 u122 u88 w48 w69
+You can [bbuy] this {} at the [pMechanic]!|Mechanic Shop|b49 b54 b64 b65 c168 c185 c190 c230 c253 c358 c360 c480 d19 r52 r68 s111 s126 s144 s164 s80 p50 p56 f2 f3 f4 f5 f6 x1 x2 x3 g6 u107 u132 u136 u86 u95 w68 w77 w85
+Complete 20 Demon difficulty levels in Normal mode|Unstoppable!|b5
+Complete 25 Insane difficulty rated levels in Normal mode|Edge of Madness|b50
+Claim 25 List rewards|List-avaganza!|b52
+Complete the Chance gauntlet|Special Chest|b59
+Collect 70 Secret Coins|Nothing is secret!|b6
+Reach Path of Shadow Rank 8|NIGHTFALL NAVIGATOR|b61
+Collect 10,000 Moons|One giant leap for mankind|b62
+Reach Path of Ice Rank 4|Winter Wanderer|b66
+Complete the Forest gauntlet|Special Chest|b67
+Reach Path of Souls Rank 9|Soul Commander|b68
+Complete 20 Map Packs|Package Complete|b7
+Like or Dislike 4,000 online levels|Critic|b70
+A secret is required|KILLAMANJARO|b71
+Get 250 Likes on a created level|Geometry Knower|b72
+Follow 50 creators|Geometry is me|b75
+Reach Path of Ice Rank 9|Arctic Conqueror|b76
+Reach Path of Earth Rank 8|TERRAIN TEMPEST|b77
+Collect 15 Soul Shards|Soul Apprentice|b78
+Reach Path of Lava Rank 8|ASH ASCENDANT|b79
+Complete 25 Map Packs|You pack, I complete|b8
+Collect 16,000 Stars|There's Always More, My Friend|b80
+Complete the Universe gauntlet|Special Chest|b82
+Reach Path of Blood Rank 10|Path of Blood Master|b83
+This {} can be [bunlocked] in update [y2.21].|Soon...|b86 c197 c209 c292 c346 c354 c387 s151 s74 s86 u105 u130 u131
+Collect 2,000 Stars|Knock knock, Who's there? Stars!|b9
+Reach Path of Blood Rank 2|Blood Novice|b92
+Unlock the path of light|Path of Light|b93
+Collect 2,000 Moons|Okay, when do you not get stars?|b94
+Claim 100 List rewards|Lists! Lists everywhere!|b96
+This {} can be [bunlocked] in update [y2.21].|Huh?|b97 c156 c214 c262 c286 c306 c311 c327 c347 c370 c411 c439 c449 c454 c473 s128 s57 u48 u62 u89 u90 w40 w61
+Reach Path of Lava Rank 3|Lava Walker|m0
+Complete 200 user created levels in Normal mode|Spike dodger|m1
+Reach Path of Lava Rank 5|BRIMSTONE BRIDGER|m10
+Complete 'Time Machine' in Practice mode|Tick Tock|m100
+Collect 3,000 Moons|Or on a full moon|m101
+Complete 'Electrodynamix' in Practice mode|ELECTROMANIAC|m102
+Reach Path of Metal Rank 1|Iron Initiate|m103
+Complete 'Hexagon Force' in Practice mode|HEXAGONEST|m104
+Collect 30 Secret Coins|MUST HAVE THE PRECIOUS|m106
+Complete 50 Daily levels in Normal mode|MY DAILY BREAD|m11
+Complete 140 Demon difficulty levels in Normal mode|Straight fly master|m12
+Complete 'Dash' in Practice mode|Eat. Sleep. Dash. Repeat.|m13
+Complete 'Jumper' in Practice mode|Hop Hop...|m14
+Complete 'Fingerdash' in Practice mode|FINGERDASH|m15
+Like or Dislike 500 online levels|Watcher|m16
+Collect 1,400 User Coins|THE OTHER SIDE OF THE COIN|m17
+Complete 2,500 user created levels in Normal mode|You beat them all|m18
+Complete the path of earth|Special Chest|m19 s91
+Reach Path of Fire Rank 1|Flame Initiate|m2
+Collect 250 User Coins|Who makes these?|m20
+Reach Path of Earth Rank 1|Nature's Novice|m22
+Complete a user created level in Normal mode|Challenger|m26
+Add 10 friends|I'm popular!|m27
+Complete 'Theory of Everything' in Practice mode|Theory of Something|m29
+Complete 'Cant Let Go' in Practice mode|Hold on|m3
+Collect 100 Diamonds|New shinies!?!|m30
+Reach Path of Earth Rank 5|HERBAL HARBINGER|m31
+A secret is required|PAINTBUCKET|m4
+Reach Path of Light Rank 3|DAYLIGHT DREAMER|m40
+Collect 5,000 Stars|You want me to collect 5,000!?|m41
+Collect 350 User Coins|MUCH COIN, VERY WOW|m42
+Complete 'Blast Processing' in Practice mode|Blast Power|m43
+Collect 1,000 Diamonds|DIAMONDS|m45
+Reach Path of Poison Rank 5|POISON PIONEER|m47
+Complete 80 Demon difficulty levels in Normal mode|Speed Demon|m5
+Reach Path of Ice Rank 3|Snow Tracker|m50
+Complete the path of souls|Special Chest|m53 g36
+Complete 'Theory of Everything 2' in Practice mode|Second Theory|m57
+Collect 7,000 Diamonds|Diamond Mvp|m59
+Reach Path of Fire Rank 3|FIRESTARTER|m6
+Complete the path of ice|Special Chest|m60 r48
+Complete 'Electroman Adventures' in Practice mode|Electro Time|m61
+Complete 'Stereo Madness' in Practice mode|Stereo Bump|m62
+Complete 'Back On Track' in Practice mode|On my way|m63
+Like or Dislike 1,000 online levels|Spymaster|m64
+Collect 6,500 Stars|No Stars for You!|m68
+Collect 300 Moons|Is this the moon?|m70
+Collect 14,000 Diamonds|I'ma buy a diamond ring for you|m72
+Complete 'Polargeist' in Practice mode|POLARBEAR|m74
+Rate the Stars of 1,000 online levels|Guiding Light|m77
+Reach Path of Shadow Rank 1|Shadow Initiate|m79
+Complete 'Deadlocked' in Practice mode|Living Open|m8
+Reach Path of Souls Rank 1|Ethereal Initiate|m81
+Do 40,000 attempts|Never Surrender|m82
+Complete 'Base After Base' in Practice mode|ALL YOUR BASE...|m85
+Reach Path of Souls Rank 5|ABYSSAL ARBITRATOR|m87
+Complete 'Dry Out' in Practice mode|DEHYDRATED|m88
+Complete 'Clutterfunk' in Practice mode|Funky|m89
+Jump 200,000 times|Jumper|m9
+Complete 'Geometrical Dominator' in Practice mode|Geometry Warrior|m90
+Complete the path of shadow|Special Chest|m91 r40
+Reach Path of Ice Rank 5|Frost Forger|m96
+Complete 10 Gauntlets|THR0W D0WN THE GAUNTLET|m98
+Reach Path of Fire Rank 5|Flame Wielder|n0
+Reach Path of Blood Rank 5|BLOODLINE BARON|n10
+Jump 20,000 times|You jump like a pro!|n100
+Reach Path of Metal Rank 5|Bronze Baron|n101
+Do 10,000 attempts|Ouch...|n102
+Complete the path of metal|Special Chest|n103 c359
+Crash at over 95% on a main level in Normal mode|So close|n104
+Reach Path of Metal Rank 3|Silver Seeker|n105
+Complete 'Clubstep' in Normal mode|Clubstep!|n106
+Reach Path of Light Rank 5|Heavenly Herald|n12
+Create and submit a custom level|Creator|n14
+Complete the Lava gauntlet|Special Chest|n15
+Add a friend|NO LONGER LONELY|n16
+Complete the Fire gauntlet|Special Chest|n20
+Collect 700 Moons|Moons are like this?|n22
+Jump 10,000 times|I LIKE JUMPING|n26
+A secret is required|Ultrakill!|n27
+Reach Path of Light Rank 1|LUMINARY LEARNER|n28
+Do 2,000 attempts|You Shall Not Pass!|n29
+Rate the Stars of an online level|Guide|n3
+Follow RobTop Games on Twitter|Geometry Bird!|n30
+Reach Path of Earth Rank 3|Sapling Sage|n34
+Reach Path of Poison Rank 1|Venom Apprentice|n37
+Complete the Bonus gauntlet|Special Chest|n4
+Subscribe to RobTop Games on YouTube|Geometrytube|n43
+A secret is required|Gatekeepers Code|n45
+Reach Path of Poison Rank 3|Pestilence Seeker|n46
+Reach Path of Blood Rank 3|Scarlet Seeker|n5
+A secret is required|Burnt Chicken|n56
+A hidden treasure is required|MASTER DETECTIVE|n57
+Reach Path of Blood Rank 1|Crimson Initiate|n6
+Collect 15 Secret Coins|I.. Need... More!|n61
+Tap the News button!|Robtop Gamer|n62
+Rate the Stars of 100 online levels|Visionary|n64
+Complete the Poison gauntlet|Special Chest|n68
+Complete the Ice gauntlet|Special Chest|n75
+Reach Path of Ice Rank 1|Frost Novice|n76
+Like or Dislike 100 online levels|Cleric|n77
+Follow a creator|Geometry Dash is Love|n8
+Reach Path of Shadow Rank 5|Nocturnal Nomad|n82
+Like an online level|HELPER|n85
+Complete the Shadow gauntlet|Special Chest|n86
+Do 500 attempts|Crash Tester|n88
+Like Geometry Dash on Facebook|Number one fan!|n89
+Reach Path of Lava Rank 1|Cinder Seeker|n9
+Follow 10 creators|Geometry Dasher|n90
+Reach Path of Shadow Rank 3|Twilight Treader|n93
+Reach Path of Souls Rank 3|Soul Seeker|n94
+Complete 'Cant Let Go' in Normal mode|Cant Let Go!|c10
+Collect 7,500 Stars|This is the Last Star achievement|c100
+Collect 2,000 Diamonds|One for you, ten for me|c101
+Collect 35 Poison Shards|Poison Guardian|c105
+A secret is required|Cant be fooled|c108
+Complete 'Jumper' in Normal mode|Jumper!|c11
+Complete 10 user created levels in Normal mode|Master|c12
+Complete the Time gauntlet|Special Chest|c138
+Complete the Crystal gauntlet|Special Chest|c139
+Complete 'Time Machine' in Normal mode|Time Machine!|c14
+Complete the Spike gauntlet|Special Chest|c141
+Complete the Monster gauntlet|Special Chest|c142
+Complete 'Press Start' in Normal mode|Press Start!|c143
+Complete 'Nock Em' in Normal mode|Nock Em!|c144
+Complete 'Power Trip' in Normal mode|Power Trip!|c145
+Collect all 3 Secret Coins on 'Press Start'|Ultimate Press Start|c146
+Collect all 3 Secret Coins on 'Nock Em'|Ultimate Nock Em|c147
+Collect all 3 Secret Coins on 'Power Trip'|Ultimate Power Trip|c148
+Complete 'Cycles' in Practice mode|Loops|c15
+Collect 800 Moons|THEY TOLD ME IT WAS MADE OF CHEESE|c158
+Collect 6,000 Diamonds|Diamond Grandmaster|c159
+Complete 'Cycles' in Normal mode|Cycles!|c16
+Complete 3,000 user created levels in Normal mode|Ultimate Dasher|c161
+Complete 2,000 user created levels in Normal mode|No Title!|c164
+Collect 5 Blood Shards|Blood Recruit|c165
+Complete 'xStep' in Practice mode|Ystep|c17
+Unlock the path of souls|Path of Souls|c172
+Claim 10 List rewards|I'm Listening|c173
+Complete 50 Insane difficulty rated levels in Normal mode|Growing Insane|c174
+Reach Path of Souls Rank 4|Spirit Scholar|c178
+Complete 'xStep' in Normal mode|Xstep!|c18
+This {} can be [bunlocked] in update [y2.21].|NOT NOW|c182 c369 c378 c444 s107 s113 s153 s93 u44 u46
+This {} can be [bunlocked] in update [y2.21].|In the oven|c184 c320 c324 c381 c434 c447 c455 s106 s95 u109 u110 u145 u51 u57 u60 u98
+Unlock the path of shadow|Path of Shadow|c188
+Complete a Demon difficulty level in Normal mode|Reflex Champion|c19
+This {} can be [bunlocked] in update [y2.21].|Coming soon!|c193 c195 c211 c433 c460 c479 s109 u101
+This {} can be [bunlocked] in update [y2.21].|IT'S COOKING|c194 c223 c224 c243 c288 c351 c401 c423 c458 c470 s101 s104 s154 s159 u128 u55 u82
+This {} can be [bunlocked] in update [y2.21].|Stay tuned!|c198 c241 c248 c297 c305 c321 c424 c430 c435 c442 c469 s149 s56 s61 s76 p68 u54 u59 u72 u76
+Collect 1,500 Moons|Maybe I like stars more|c199
+Complete 2 Demon difficulty levels in Normal mode|Demon Chaser|c20
+Complete 4,000 user created levels in Normal mode|Secret way!|c200
+Complete 5 Insane difficulty rated levels in Normal mode|No Turning Back|c201
+Collect all 3 Secret Coins on Tower level 4|INTRUSION DETECTED|c205
+Collect 400 Moons|THIS IS THE MOON ALRIGHT|c207
+This {} can be [bunlocked] in update [y2.21].|Unavailable|c208 c215 c234 c251 c304 c307 c332 c399 c417 c422 c427 c468 c477 s100 s54 s68 u139 u69 u71 u92 w39 w70
+Complete 3 Demon difficulty levels in Normal mode|The One|c21
+Unlock the path of fire|Path of Fire|c213
+Unlock the path of metal|Path of Metal|c217
+Get your first follower|Followed!|c219
+Complete 4 Demon difficulty levels in Normal mode|Demon Master|c22
+Reach Path of Lava Rank 9|Magma Monarch|c221
+Complete Tower level 3|The Cellar|c222
+Collect 17,000 Diamonds|IRON PICKAXE NOT REQUIRED|c226
+Unlock the path of earth|Path of Earth|c227
+Collect 100 Stars|Oh, Shiny!|c23
+Reach Path of Shadow Rank 2|Obscure Apprentice|c232
+Collect all 3 Secret Coins on Tower level 1|I See You|c233
+Collect 5 Metal Shards|Metal Recruit|c235
+Reach Path of Fire Rank 2|Blaze Adept|c236
+Reach Path of Blood Rank 9|ETERNAL EMPEROR|c237
+Get 500 Likes on a created level|Geometry Influencer|c238
+Reach Path of Lava Rank 2|Crust Breaker|c239
+Collect 200 Stars|More Stars!|c24
+Complete Tower level 1|The Tower|c240
+Complete a Gauntlet|A NEW BEGINNING|c242
+Complete the Inferno gauntlet|Special Chest|c244
+Claim a List reward|Lists?!|c246
+Reach Path of Earth Rank 10|ELEMENTAL MASTER|c247
+Collect 300 Stars|Star Maniac|c25
+This {} can be [bunlocked] in update [y2.21].|Not yet|c252 c279 c310 c364 c413 c416 c448 c472 c475 s145 s67 s92 g33 u111 u114 u124 u50 u65 u70
+Collect 400 Stars|Master Collector|c26
+Complete 10 Insane difficulty rated levels in Normal mode|RESOLVE|c266
+Complete a Daily level in Normal mode|What a day...|c267
+Collect 4,000 Moons|So moons are the new thing|c268
+Complete 'Theory of Everything' in Normal mode|Theory of Everything!|c27
+Complete 225 Demon difficulty levels in Normal mode|THIS IS A NIGHTMARE|c270
+Like or Dislike 3,000 online levels|Your vote matters!|c271
+Add 50 friends|TOUCHED GRASS|c272
+Unlock the path of poison|Path of Poison|c274
+Get 1,000 Likes on a created level|Geometry Genius|c275
+Reach Path of Poison Rank 6|Plague Prodigy|c276
+Complete 100 Insane difficulty rated levels in Normal mode|Sanity Pending|c277
+Collect 800 Stars|Starshine|c28
+Collect 2,300 User Coins|NICKEL AND DIME|c284
+Collect 900 Stars|All Mine!|c29
+Add 25 friends|Friends? What friends?|c296
+Reach Path of Metal Rank 8|Titanium Titan|c299
+Collect 1,000 Stars|MORE SHINY!!!|c30
+Complete the Surprise gauntlet|Special Chest|c303
+Complete 300 Demon difficulty levels in Normal mode|What a bloodbath|c308
+Collect 5 Secret Coins|Coins?!|c31
+Complete the Rune gauntlet|Special Chest|c312
+Complete the Spooky gauntlet|Special Chest|c315
+Complete the Treasure gauntlet|Special Chest|c316
+Collect 9,000 Diamonds|Diamond Legend|c319
+Collect 25 Secret Coins|We needs it!|c32
+Collect 1,600 User Coins|Just a coin toss away|c325
+Complete the Halloween gauntlet|Special Chest|c326
+Reach Path of Light Rank 9|DIVINE DAWNBRINGER|c329
+Complete a Map Pack|Jump, Forrest, jump|c33
+Get a level Hyped|Hyped!|c339
+Collect 40 Secret Coins|Where is it?! Where is it?!|c34
+Do 30,000 attempts|Never Give Up|c341
+Reach Path of Poison Rank 10|Venomous Master|c342
+Follow 25 creators|LIFE IS DASH|c344
+Complete 'Electrodynamix' in Normal mode|Electrodynamix!|c35
+Collect 15 Earth Shards|EARTH APPRENTICE|c352
+Complete 50 user created levels in Normal mode|The Gamer|c36
+Complete the Duality gauntlet|Special Chest|c362
+Jump 500,000 times|One hop this time!|c365
+Do 300,000 attempts|THIS IS THE ONE|c368
+Complete 30 Demon difficulty levels in Normal mode|Demolicious!|c37
+Jump 300,000 times|You need to rest...|c371
+Complete the Love gauntlet|Special Chest|c372
+Complete the Cyborg gauntlet|Special Chest|c377
+Collect 60 Secret Coins|Found it under a rock!|c38
+Reach Path of Shadow Rank 9|Shadow Sovereign|c385
+Collect 5 of each Tier 2 Shard|Bonus Initiate|c388
+A secret is required|Godlike!|c39
+Reach Path of Ice Rank 2|Ice Apprentice|c394
+Collect 65 Soul Shards|Soul Champion|c395
+Complete 365 Daily levels in Normal mode|Happy New Year!|c396
+Complete the Gem gauntlet|Special Chest|c397
+Complete 300 user created levels in Normal mode|No match for me!|c40
+Complete 100 Daily levels in Normal mode|A level a day keeps the doctor away|c403
+Do 80,000 attempts|If at first you don't succeed|c407
+Complete the Castle gauntlet|Special Chest|c408
+A secret is required|Dominating!|c41
+Reach Path of Light Rank 2|Shine Seeker|c415
+Complete 'Hexagon Force' in Normal mode|Hexagon Force!|c42
+Complete the Cursed gauntlet|Special Chest|c425
+Reach Path of Lava Rank 6|MOLTEN MARAUDER|c429
+Collect 95 Secret Coins|Tax Collector|c43
+Unlock the path of blood|Path of Blood|c431
+Complete the Toxic gauntlet|Special Chest|c436
+Collect 65 Light Shards|Light Champion|c438
+Complete 'Blast Processing' in Normal mode|Blast Processing!|c44
+Complete 180 Demon difficulty levels in Normal mode|Gotta beat them all|c446
+Complete 'Theory of Everything 2' in Normal mode|Theory of Everything 2!|c45
+Complete the NCS I gauntlet|Special Chest|c452
+Complete the Grave gauntlet|Special Chest|c453
+Collect 6,500 Moons|MOONS ARE KINDA NEAT|c457
+Complete 500 Demon difficulty levels in Normal mode|Gg! :)|c459
+Get 100 Likes on a created level|Geometry Creator|c46
+A secret is required|NOSTALGIA|c466
+Complete the Acid gauntlet|Special Chest|c467
+Complete level 1-3 in Normal mode (steam exclusive)|Steamrolling!|c47
+Complete the Haunted gauntlet|Special Chest|c476
+Complete 'Clubstep' in Normal mode (steam exclusive bonus)|Steamstep!|c48
+Complete 300 Insane difficulty rated levels in Normal mode|MY HEAD HURTS|c481
+Complete the Discord gauntlet|Special Chest|c482
+Complete the Random gauntlet|Special Chest|c484
+Collect 10 User Coins|THE JOURNEY BEGINS...|c49
+A secret is required|Nice shot!|c50
+A secret is required|Thief! Thief!|c51
+Collect 150 User Coins|So many shinies...|c52
+Collect 60 User Coins|I'LL GET THAT FOR YOU|c53
+Collected 110 User Coins|MAX COINS!|c54
+A secret is required|Catch them all!|c55
+Collect 110 Secret Coins|Where do I even put this?|c56
+Rate the Stars of 2,000 online levels|Justice!|c57
+Complete 35 Map Packs|Hah, you call that a pack?|c58
+Collect all 3 Secret Coins on 'Deadlocked'|Ultimate Deadlocked|c59
+Complete 'Back On Track' in Normal mode|Back On Track!|c6
+Collect all 3 Secret Coins on 'Theory of Everything 2'|Ultimate Toe2|c60
+Collect 3,000 Stars|They are Really warm!|c61
+A secret is required|Oh no...|c62
+Get 50 Likes on a created level|Geometry Mechanic|c63
+A secret is required|NOTHING IS HIDDEN|c64
+Complete 'The Seven Seas' in Normal mode|The Seven Seas!|c65
+Collect all 3 Secret Coins on 'The Seven Seas'|Ultimate Seven Seas|c66
+Complete 'Viking Arena' in Normal mode|Viking Arena!|c67
+Collect all 3 Secret Coins on 'Viking Arena'|Ultimate Viking Arena|c68
+Complete 'Airborne Robots' in Normal mode|Airborne Robots!|c69
+Complete 'Polargeist' in Normal mode|Polargeist!|c7
+Collect all 3 Secret Coins on 'Airborne Robots'|Ultimate Airborne Robots|c70
+Rate 'Geometry Dash Meltdown' and let us know what you think|Meltdown Supporter!|c71
+Complete 'Frontlines' in Normal mode|Get to the front!|c72
+Complete 'Fingerdash' in Normal mode|Fingerdash!|c74
+Complete 'Monster Dance Off' in Normal mode|MOOOONSTER!|c75
+A secret is required|I can count!|c76
+A secret is required|Uber Hacker|c78
+Complete 'Dry Out' in Normal mode|Dry Out!|c8
+A secret is required|Ultimate Energy|c80
+A secret is required|Sneaky Sneak|c81
+Collect 5,500 Stars|I should sell these|c82
+Collect 9,000 Stars|I Think I Got All the Stars|c83
+Collect 5 Ice Shards|Ice Recruit|c84
+Collect 250 Diamonds|Sparkle sparkle|c87
+Collect 130 Secret Coins|Insatiable Greed|c88
+A secret is required|Gatekeepers Query|c89
+Complete 'Base After Base' in Normal mode|Base After Base!|c9
+A secret is required|Gatekeepers Curse|c90
+A secret is required|Gatekeepers Riddle|c91
+Collect 15 Lava Shards|LAVA APPRENTICE|c92
+Collect 500 User Coins|ENOUGH IS ENOUGH|c93
+Collect 5 Fire Shards|Fire Recruit|c95
+Collect 5 of each Tier 1 Shard|Bonus Recruit|c98
+Collect 225 User Coins|Something funny about coins|c99
+Collect 5,000 Diamonds|Diamond Master|d10
+Complete the Doom gauntlet|Special Chest|d17
+Collect 100 Fire Shards|Fire Master|d2
+Collect 100 of each Tier 2 Shard|Bonus Paragon|d20
+Collect 100 Poison Shards|Poison Master|d4
+Collect 100 Shadow Shards|Shadow Master|d5
+Collect 100 Lava Shards|Lava Master|d6
+Collect 100 of each Tier 1 Shard|Bonus Master|d7
+Collect 100 Ice Shards|Ice Master|d9
+Complete Tower level 4|The Secret Hollow|j2
+Collect 200 Moons|Houston, we have a problem|j3
+Collect 2,500 Moons|Once in a blue moon|j4
+Complete the Cosmos gauntlet|Special Chest|j7
+Collect 500 Diamonds|THIS IS ADDICTIVE|r11
+Collect 65 of each Tier 1 Shard|Bonus Champion|r13
+Collect 700 User Coins|Y u take all coin?|r15
+Complete the Chaos gauntlet|Special Chest|r16
+Collect 65 Shadow Shards|Shadow Champion|r17
+A secret is required|The Unknown|r2
+Complete 70 Demon difficulty levels in Normal mode|LIKE THE DEVIL|r28
+Reach Path of Ice Rank 8|Frostbite Guardian|r29
+Complete 'Geometrical Dominator' in Normal mode|Geometrical Dominator!|r3
+Collect all 3 Secret Coins on Tower level 2|Ahar, matey!|r31
+Reach Path of Earth Rank 6|Woodland Warden|r32
+Reach Path of Fire Rank 6|Fire Conductor|r35
+Collect 900 Moons|Fly me to the moon|r38
+Reach Path of Souls Rank 6|Nether Knight|r39
+Collect 200 User Coins|Level up! Ultra Greedy...|r4
+Collect 3,000 User Coins|Swag|r41
+Reach Path of Poison Rank 2|Toxin Courier|r42
+Collect 15 Blood Shards|BLOOD APPRENTICE|r43
+A secret is required|Gatekeepers Cipher|r46
+Reach Path of Lava Rank 7|Volcanic Vanguard|r47
+Complete 'Deadlocked' in Normal mode|Deadlocked!|r5
+Complete 200 Demon difficulty levels in Normal mode|DEAL WITH THE DEVIL|r53
+Collect 100 Earth Shards|Earth Master|r54
+Reach Path of Fire Rank 9|Firestorm Summoner|r55
+Reach Path of Metal Rank 9|MITHRIL MONARCH|r56
+Collect 15 Light Shards|LIGHT APPRENTICE|r57
+Collect 25,000 Diamonds|Diamond Is Unbreakable|r58
+Collect 100 User Coins|So... greed much?|r6
+Reach Path of Souls Rank 2|Spectral Student|r60
+Complete 160 Demon difficulty levels in Normal mode|RIP AND TEAR|r65
+Complete the path of light|Special Chest|r66
+Collect 35 Lava Shards|Lava Guardian|r7
+Collect 10,000 Stars|Nope, Found More Over There|r8
+Collect 35 Fire Shards|Fire Guardian|r9
+Complete 5 Map Packs|Failure is not an option|s10
+Complete the Future gauntlet|Special Chest|s102
+Collect 11,000 Diamonds|The Diamond Goat|s103
+Collect 8,000 Moons|I love moons!|s105
+Collect 35 Metal Shards|Metal Guardian|s108
+Complete 15 Map Packs|PACK IT UP|s11
+Reach Path of Light Rank 10|Path of Light Master|s114
+Complete the Cinema gauntlet|Special Chest|s115
+Complete the NCS II gauntlet|Special Chest|s117
+Complete 200 Insane difficulty rated levels in Normal mode|I hear voices|s119
+Collect 75 Secret Coins|Finders Keepers!|s12
+Collect 22,500 Stars|The Stars Align|s122
+Complete 350 Demon difficulty levels in Normal mode|Tarsorado Demon|s123
+Reach Path of Shadow Rank 10|Darkness Master|s127
+Complete 100 user created levels in Normal mode|Geometrician|s13
+Reach Path of Ice Rank 6|BLIZZARD NAVIGATOR|s130
+Collect 2,000 User Coins|Have fun, kid!|s134
+Collect 55 Secret Coins|There's more!?|s14
+Claim 50 List rewards|Listen to me!|s140
+Reach Path of Shadow Rank 6|Veil Wanderer|s141
+Complete the Snake gauntlet|Special Chest|s142
+Reach Path of Fire Rank 7|Inferno Crafter|s143
+Complete 1,500 user created levels in Normal mode|Keep going...|s148
+Complete 500 user created levels in Normal mode|Bring me their heads!|s15
+Reach Path of Metal Rank 6|METALWORK MAESTRO|s150
+Collect 65 Earth Shards|Earth Champion|s156
+Collect 90 Secret Coins|The Finder|s16
+Do 60,000 attempts|MOM SAID IT'S MY TURN|s161
+Reach Path of Light Rank 6|Celestial Champion|s162
+A secret is required|Cooked|s163
+Complete the Mystery gauntlet|Special Chest|s166
+Complete 1,000 user created levels in Normal mode|Tonigmt, we dine in Geometry Dash!|s17
+Collect 1,500 Stars|Was that all of them?|s18
+Collect 3,500 Stars|IT BURNS!!|s19
+Complete 'Clutterfunk' in Normal mode|Clutterfunk!|s2
+A secret is required|REVEALING...|s20
+Collect 130 User Coins|I THINK THERE'S ONE LEFT|s21
+Collect 180 User Coins|Something that rhymes with coin|s22
+Collect 80 User Coins|We're gonna need a bigger boat|s23
+Collect 115 Secret Coins|Seriously, enough!|s24
+Collected 30 User Coins|Mom, get the camera!!!|s25
+Collect 15 Shadow Shards|Shadow Apprentice|s28
+Collect 65 Fire Shards|Fire Champion|s29
+Complete 5 Demon difficulty levels in Normal mode|Demonic Guardian|s3
+Collect 7,000 Stars|All Stars Are My Stars|s30
+Collect 65 Ice Shards|Ice Champion|s31
+Collect 2,500 Diamonds|How many can I carry?|s32
+Collect 800 User Coins|Can I have some?|s33
+Collect 35 of each Tier 1 Shard|Bonus Guardian|s34
+Complete 60 Demon difficulty levels in Normal mode|You fear nothing|s35
+Collect 500 Stars|Epic Collector|s4
+Complete the Death gauntlet|Special Chest|s49
+Collect 600 Stars|Epic Master Collector|s5
+Complete 10 Demon difficulty levels in Normal mode|Demonic Overmind|s6
+Unlock the path of lava|Path of Lava|s60
+Do 250,000 attempts|MADE AN ATTEMPT|s65
+Collect 700 Stars|Star Factory|s7
+Collect 3,500 Moons|THE WEREWOLVES ARE OUT|s70
+Complete Tower level 2|The Sewers|s75
+Collect 5 Soul Shards|Soul Recruit|s78
+Reach Path of Earth Rank 2|Sprout Whisperer|s79
+Complete 15 Demon difficulty levels in Normal mode|MASTER OF TIMING|s8
+Collect 160 Secret Coins|Ultimate Coin|s88
+Complete 'Electroman Adventures' in Normal mode|Electroman Adventures!|s9
+Complete the Split gauntlet|Special Chest|s90
+Complete the path of lava|Special Chest|s94
+Complete the Dragon gauntlet|Special Chest|s96
+Complete the path of blood|Special Chest|s98
+Reach Path of Ice Rank 10|Icebound Master|s99
+Complete the Demon gauntlet|Special Chest|p10
+Collect 20,000 Stars|Wish Come True!|p19
+Reach Path of Light Rank 4|Shimmering Sage|p20
+Collect 2,600 User Coins|HEADS OR TAILS|p21
+Reach Path of Earth Rank 9|EARTHBOUND ELDER|p23
+Reach Path of Souls Rank 10|Path of Souls Master|p24
+Collect 100 Metal Shards|Metal Master|p25
+A secret is required|Gatekeepers Enigma|p26
+Reach Path of Lava Rank 10|Volcano Master|p28
+Collect 5 Earth Shards|Earth Recruit|p32
+Collect 35 Soul Shards|Soul Guardian|p35
+Reach Path of Shadow Rank 4|Mystic Shade|p36
+Complete 400 Insane difficulty rated levels in Normal mode|You are Insane|p37
+Complete 'Dash' in Normal mode|Dash!|p38
+Collect 5,000 Moons|Death Moon|p39
+Collect 8,000 Stars|Just Kidding, There Are More|p4
+Reach Path of Light Rank 8|Luminous Lord|p42
+Complete 150 Daily levels in Normal mode|Hello daily chat|p43
+Reach Path of Metal Rank 10|Path of Metal Master|p44
+Collect 100 Blood Shards|Blood Master|p45
+Complete 250 Demon difficulty levels in Normal mode|The Chosen One|p46
+Unlock the path of ice|Path of Ice|p49
+Collect 65 Poison Shards|Poison Champion|p5
+Reach Path of Metal Rank 2|Copper Cadet|p51
+Reach Path of Blood Rank 7|Vampiric Vanguard|p53
+Collect 35 Light Shards|Light Guardian|p55
+Reach Path of Poison Rank 7|Venom Vanguard|p57
+Collect 35 Ice Shards|Ice Guardian|p6
+Complete the Spider gauntlet|Special Chest|p67
+Collect 300 User Coins|MORE COINS, GIVE REWARD|p8
+Collect 65 Lava Shards|Lava Champion|p9
+Complete 10 Map Packs|Map Packer|t2
+Like or Dislike 2,000 online levels|The Happy One|t3
+A secret is required|Very clever...|t4
+Collect 35 Blood Shards|Blood Guardian|g15
+Complete the Portal gauntlet|Special Chest|g16
+Collect 12,000 Stars|But Wait, There's Even More!|g18
+Complete the path of fire|Special Chest|g19
+A secret is required|A TRUE MEMER|g2
+Collect 1,000 Moons|YOU'RE TOO USED TO STARS|g21
+Complete 25 Daily levels in Normal mode|DASHING ON A DAILY BASIS|g22
+Reach Path of Blood Rank 4|Rouge Ranger|g23
+Collect 1,200 User Coins|Just kidding again!|g25
+Collect 100 Moons|One small step for player|g26
+Complete 120 Demon difficulty levels in Normal mode|Supersonic speed|g3
+Complete the Strange gauntlet|Special Chest|g31
+Jump 1,000,000 times|Jump King|g32
+Collect 150 Secret Coins|NEVER ENOUGH WITH YOU...|g34
+Collect 18,000 Stars|AIM FOR THE STARS|g37
+Collect 9,000 Moons|We are going to steal the moon|g38
+Claim 200 List rewards|200 Lists, 1 Legend|g39
+Reach Path of Poison Rank 4|Noxious Nomad|g8
+Do 100,000 attempts|Stop Trying|g9
+Complete 30 Map Packs|I R Unstoppable!|u10
+Reach Path of Earth Rank 4|Terra Tamer|u102
+Complete 5,000 user created levels in Normal mode|LOOK YONDER, KID|u108
+A secret is required|DECRYPTER|u11
+Collect 65 Metal Shards|Metal Champion|u117
+Complete the Galaxy gauntlet|Special Chest|u119
+A secret is required|THIRD EYE OPEN...|u12
+Complete the Utopia gauntlet|Special Chest|u120
+Reach Path of Poison Rank 8|Toxic Tyrant|u121
+Reach Path of Blood Rank 8|Crimson King|u127
+Collect 50 User Coins|What to buy...|u13
+Complete the Space gauntlet|Special Chest|u133
+Complete the Paradox gauntlet|Special Chest|u134
+Reach Path of Ice Rank 7|HAILSTORM HARBINGER|u135
+Complete the Water gauntlet|Special Chest|u137
+Collect all 3 Secret Coins on 'Clubstep'|Ultimate Clubstep|u14
+Collect 5,500 Moons|It's gotta be Platformer|u144
+Complete the path of poison|Special Chest|u146
+Collect 100 Soul Shards|Soul Master|u148
+Complete 50 Demon difficulty levels in Normal mode|Grim Reaper|u15
+Get a star rated level|Geometry Star|u16
+Collect 160 User Coins|Power level increasing|u17
+Collect 120 Secret Coins|Leave some for the rest of us!|u18
+Complete 'Clubstep' in Practice mode|Clubbin|u2
+Collect 15 Poison Shards|POISON APPRENTICE|u20
+Collect 15 of each Tier 1 Shard|BONUS APPRENTICE|u22
+Collect 3,000 Diamonds|HOUSE OF DIAMONDS|u24
+Collect 35 Shadow Shards|Shadow Guardian|u26
+Collect 1,000 User Coins|You have them all again! :O|u28
+Collect 20 Secret Coins|We wants it!|u3
+Complete 5 Gauntlets|The Infinity Gauntlet|u37
+Collect 500 Moons|Dark side of the moon?|u38
+Collect 45 Secret Coins|Thief, thief, thief!|u4
+Complete the Witch gauntlet|Special Chest|u41
+Reach Path of Lava Rank 4|Sulfur Sage|u47
+Jump 50,000 times|Hop Hop Hop|u5
+Collect 65 Secret Coins|NOT SO SECRET|u6
+Complete 500 Insane difficulty rated levels in Normal mode|Beyond Insanity|u64
+Collect 80 Secret Coins|The Golden Rule|u7
+Collect 25,000 Stars|SUPERSTAR|u73
+Collect 5 Light Shards|Light Recruit|u74
+Collect 7,000 Moons|I LIKE MOONS|u75
+Reach Path of Fire Rank 10|Flame Master|u79
+Collect 85 Secret Coins|Robin Hood|u8
+Collect 65 of each Tier 2 Shard|Bonus Sage|u84
+Reach Path of Metal Rank 7|Steel Scion|u85
+Collect 100 Secret Coins|The King's Vault|u9
+Complete 250 Daily levels in Normal mode|Do you sleep?|u91
+Reach Path of Souls Rank 8|Spiritual Sentinel|u93
+Collect 170 User Coins|Ultra mega coin catcher|w10
+Complete 45 Map Packs|Ha! What now?|w11
+Collect 2,500 Stars|THESE ARE PRETTY WARM...|w12
+A secret is required|Doomed us all!|w13
+Collect 5 Lava Shards|Lava Recruit|w14
+Collect 4,500 Stars|More Star Achievements?|w15
+Collect 4,000 Diamonds|Diamond Castle|w17
+Collect 1,500 Diamonds|Can't stop my shine|w19
+Collect 1 User Coins|What are those!?|w2
+Collect 5 Shadow Shards|Shadow Recruit|w20
+Collect 600 User Coins|Stop collecting coins|w22
+A secret is required|Gatekeepers Vision|w23
+Do 20,000 attempts|That hurts!|w3
+Collect 140 Secret Coins|Getting rich|w36
+Complete 400 Demon difficulty levels in Normal mode|Insatiable bloodlust|w37
+Collect 20 User Coins|I can't stop!|w4
+Collect 4,500 Moons|I've heard 0f a m0on bef0re|w41
+Collect 35 Earth Shards|Earth Guardian|w43
+Jump 750,000 times|LEAPS AND BOUNDS|w45
+Reach Path of Fire Rank 8|FLAME ENCHANTER|w46
+Complete the Temple gauntlet|Special Chest|w49
+Rate the Stars of 500 online levels|Organizer|w5
+Collect 15 Metal Shards|METAL APPRENTICE|w50
+Collect 14,000 Stars|PLEASE NO MORE!!!!!|w51
+Collect 20,000 Diamonds|Shine bright like a diamond|w52
+Reach Path of Earth Rank 7|Grove Guardian|w53
+Reach Path of Souls Rank 7|PHANTOM PROTECTOR|w58
+Collect 65 Blood Shards|Blood Champion|w59
+Collect 70 User Coins|Piece of cake|w6
+Reach Path of Fire Rank 4|Torch Bearer|w60
+Collect 35 of each Tier 2 Shard|Bonus Adept|w62
+Complete the Christmas gauntlet|Special Chest|w63
+Complete 90 Demon difficulty levels in Normal mode|9 circles of hell|w64
+Collect 1,800 User Coins|ALMIGHTY DOLLAR|w66
+Collect 120 User Coins|Just kidding...|w7
+Reach Path of Shadow Rank 7|ETHEREAL EMISSARY|w72
+Complete 15 Gauntlets|2.1 Complete|w74
+A secret is required|The Unseen|w8
+Reach Path of Blood Rank 6|Vein Vanquisher|w81
+Reach Path of Light Rank 7|AURORA ARCHON|w84
+Complete 75 Insane difficulty rated levels in Normal mode|Insanity|w86
+Claim 150 List rewards|List Whisperer|w89
+Collect 4,000 Stars|GAAAAAAAAAH!|w9
+Complete the Fantasy gauntlet|Special Chest|w90
+Jump 400,000 times|Jumpman|w93
+Complete the Potion gauntlet|Special Chest|w94
+Complete 'Stereo Madness' in Normal mode|Stereo Madness!|c5
+A secret is required|Rampage!|n1
+Rate 'Geometry Dash' and let us know what you think|Supporter|c13
+Jump 1,000 times|Bounce|n63
+Do 100 attempts|Trial and error|n74

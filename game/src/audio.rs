@@ -96,11 +96,15 @@ struct Tape {
     rate: u32,
     samples: Arc<[f32]>,
     next: usize,
+    again: bool,
 }
 
 impl Iterator for Tape {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
+        if self.again && self.next >= self.samples.len() {
+            self.next = 0;
+        }
         let sample = self.samples.get(self.next).copied();
         self.next += 1;
         sample
@@ -133,6 +137,9 @@ pub struct Audio {
     stream: OutputStream,
     menu: Option<Sink>,
     song: Option<Sink>,
+    /// Volumes of the music and of everything else, 0 to 1.
+    music: f32,
+    sound: f32,
 }
 
 impl Audio {
@@ -140,13 +147,21 @@ impl Audio {
         let mut stream =
             OutputStreamBuilder::open_default_stream().map_err(|e| e.to_string())?;
         stream.log_on_drop(false);
-        Ok(Self { stream, menu: None, song: None })
+        Ok(Self { stream, menu: None, song: None, music: 1.0, sound: 1.0 })
+    }
+
+    pub fn set_volumes(&mut self, music: f32, sound: f32) {
+        (self.music, self.sound) = (music, sound);
+        for sink in [&self.menu, &self.song].into_iter().flatten() {
+            sink.set_volume(music);
+        }
     }
 
     pub fn menu_music(&mut self, resources: &Path) -> Result<(), String> {
         self.stop_song();
         if self.menu.is_none() {
             let sink = Sink::connect_new(self.stream.mixer());
+            sink.set_volume(self.music);
             sink.append(decode(resources, "menuLoop.mp3")?.repeat_infinite());
             self.menu = Some(sink);
         }
@@ -157,13 +172,16 @@ impl Audio {
         self.menu = None;
     }
 
-    pub fn play_song(&mut self, song: &Song) {
+    /// Plays a song once, or over and over.
+    pub fn play_song(&mut self, song: &Song, again: bool) {
         let sink = Sink::connect_new(self.stream.mixer());
+        sink.set_volume(self.music);
         sink.append(Tape {
             channels: song.channels,
             rate: song.rate,
             samples: song.samples.clone(),
             next: 0,
+            again,
         });
         self.song = Some(sink);
     }
@@ -182,6 +200,7 @@ impl Audio {
         match decode(resources, file) {
             Ok(sound) => {
                 let sink = Sink::connect_new(self.stream.mixer());
+                sink.set_volume(self.sound);
                 sink.append(sound);
                 sink.detach();
             }

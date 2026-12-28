@@ -3,11 +3,11 @@
 What's next for Tangent.
 
 1. [ ] Add settings
-2. [ ] Fix ship trail alignment
-3. [ ] Improve the pause menu's animation to match Geometry Dash exactly
+2. [x] Fix ship trail alignment (1.1)
+3. [x] Improve the pause menu's animation to match Geometry Dash exactly (1.1)
 4. [ ] Remove coin sounds
 5. [ ] Add an AI MCP
-6. [ ] Add every main level
+6. [ ] Add every main level (4 of 22 so far)
 
 Every new goal is either an idea from me (Arthur) or one from the community!
 
