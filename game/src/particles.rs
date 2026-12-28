@@ -234,7 +234,7 @@ impl Emitter {
             let size = p.size + (s.end_size - p.size) * t;
             let look = Look { additive, ..Look::tinted(mix(self.color, self.end_color, t)) }
                 .opacity(p.opacity * fade);
-            canvas.stretch("square02b_001", x - size / 2.0, y - size / 2.0, size, size, look);
+            canvas.stretch("square", x - size / 2.0, y - size / 2.0, size, size, look);
         }
     }
 }

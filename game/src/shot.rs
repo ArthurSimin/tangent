@@ -14,6 +14,7 @@ use crate::{
     render::{Renderer, view as view_of},
     rewards::Rewards,
     select::Select,
+    runner::Runner,
     ui::{Action, Popup},
 };
 
@@ -55,6 +56,17 @@ pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
             let mut menu = Menu::new(shown, None);
             let color = [r / 255.0, g / 255.0, b / 255.0];
             menu.pinned = Some((color, parse(background)?, parse(ground)?));
+            renderer.draw(&view, &mut assets, shown, |canvas| menu.draw(canvas));
+        }
+        // One kind of menu character, by number.
+        ("runner", [kind]) => {
+            let mut runner = Runner::new(&assets, 7)?;
+            runner.show(parse(kind)? as usize);
+            for _ in 0..60 {
+                runner.update(1.0 / 60.0, shown.0);
+            }
+            runner.load(&mut assets);
+            let menu = Menu::new(shown, Some(runner));
             renderer.draw(&view, &mut assets, shown, |canvas| menu.draw(canvas));
         }
         ("page", [page]) => {

@@ -96,13 +96,15 @@ pub struct Pose {
     /// Shrinks and fades objects at the screen's edges.
     pub scale: f32,
     pub opacity: f32,
-    /// Beat of the music, for the rings on rods.
+    /// Beat of the music, for the rings on rods and the stars.
     pub pulse: f32,
     /// Which of the three ring pictures this attempt uses.
     pub ring: usize,
     pub time: f32,
     /// How strongly a portal lights up after it is used, 0 to 1.
     pub flash: f32,
+    /// A coin collected in an earlier run.
+    pub had: bool,
     pub palette: Palette,
 }
 
@@ -176,9 +178,15 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
             canvas.sprite(art.glow, pose.x, pose.y, Look { additive: true, ..look });
             canvas.sprite(art.sprite, pose.x, pose.y, look);
         }
+        // Stars beat like the rings do.
+        54 => {
+            let size = pose.scale * pose.pulse;
+            canvas.sprite(art.sprite, pose.x, pose.y, Look { scale: (size, size), ..look });
+        }
         142 => {
             let frame = (pose.time * 10.0) as usize % 4 + 1;
-            canvas.sprite(&format!("secretCoin_01_{frame:03}"), pose.x, pose.y, look);
+            let kind = if pose.had { "b_01" } else { "01" };
+            canvas.sprite(&format!("secretCoin_{kind}_{frame:03}"), pose.x, pose.y, look);
         }
         _ => {
             if !art.glow.is_empty() {

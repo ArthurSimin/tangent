@@ -301,7 +301,7 @@ impl Prize {
             let size = s.size * (0.4 + 0.6 * left);
             let look = Look { additive: true, ..Look::tinted(s.color) }.opacity(left);
             let (x, y) = (mid + s.x - size / 2.0, lift + s.y - size / 2.0);
-            canvas.stretch("square02b_001", x, y, size, size, look);
+            canvas.stretch("square", x, y, size, size, look);
         }
         for i in [0, 1] {
             if self.shown[i] == 0.0 {

@@ -65,6 +65,10 @@ const COINS_AT: f32 = 0.69;
 /// Time between the beams of light from the exit, and how many there are.
 const BEAM_EVERY: f32 = 0.19;
 const BEAMS: usize = 9;
+/// A pause this soon after the last one is a quick one; each attempt allows
+/// only a few.
+const QUICK_PAUSE: f32 = 0.3;
+const QUICK_PAUSES: u32 = 3;
 /// Pause after dying, and the longer one that shows a new best.
 const RETRY: f32 = 1.0;
 const RETRY_BEST: f32 = 1.45;
@@ -338,6 +342,12 @@ pub struct Play {
     label: f32,
     jumps: u32,
     taken: Vec<(usize, f32)>,
+    /// Coins from earlier runs, which are drawn as outlines.
+    had: [bool; 3],
+    /// Seconds played since the last pause, and how many pauses in this
+    /// attempt came too soon after the one before.
+    resumed: f32,
+    quick_pauses: u32,
     pub progress: Progress,
     /// What happened since the game last collected it.
     news: Stats,
@@ -443,6 +453,9 @@ impl Play {
             label: 0.0,
             jumps: 0,
             taken: Vec::new(),
+            had: [false; 3],
+            resumed: QUICK_PAUSE,
+            quick_pauses: 0,
             progress: Progress::load(number),
             news: Stats::default(),
             finished: false,
@@ -495,6 +508,8 @@ impl Play {
         (self.prize, self.peeking) = (None, false);
         self.ring = (self.random.unit() * 3.0) as usize;
         self.taken.clear();
+        self.had = self.progress.coins;
+        (self.resumed, self.quick_pauses) = (QUICK_PAUSE, 0);
         self.waves.clear();
         self.shards.clear();
         self.streaks.clear();
@@ -589,14 +604,28 @@ impl Play {
             return;
         }
         if paused {
+            if !self.may_pause() {
+                return;
+            }
             self.press(false);
             self.open_menu();
         } else {
             self.menu = None;
+            self.resumed = 0.0;
         }
         if let Some(audio) = audio {
             audio.pause_song(paused);
         }
+    }
+
+    /// Pausing over and over would slow the game down. Like the original,
+    /// each attempt allows a few quick pauses and then ignores more of them.
+    fn may_pause(&mut self) -> bool {
+        if self.resumed >= QUICK_PAUSE {
+            return true;
+        }
+        self.quick_pauses += 1;
+        self.quick_pauses <= QUICK_PAUSES
     }
 
     /// Jumps, attempts and close calls since the last time, and whether the
@@ -738,6 +767,7 @@ impl Play {
         match &mut self.phase {
             Phase::Running => {
                 self.clock += dt;
+                self.resumed += dt;
                 self.owed += dt;
                 let step = 1.0 / STEPS_PER_SECOND as f32;
                 while self.owed >= step && matches!(self.phase, Phase::Running) {
@@ -848,9 +878,6 @@ impl Play {
                     });
                     self.waves.push(Wave { from: 20.0, to: 62.0, time: 0.4, ring: true, ..wave() });
                     self.effects.coin.burst();
-                    if let Some(audio) = &audio {
-                        audio.play_sound(assets.dir(), "gold02.ogg");
-                    }
                 }
                 Event::Near(i) => {
                     let b = self.course.boxes[i];
@@ -1173,6 +1200,9 @@ impl Play {
         let wall = self.level.objects.last().map_or(0.0, |o| o.x) + WALL_AFTER;
         e.exit.run(wall - self.camera.x < self.width + 100.0);
         e.exit.update(dt, wall, middle.1, r);
+        // Coins from earlier runs don't sparkle.
+        let coins = self.course.boxes.iter().filter(|b| b.id == 142);
+        let had: Vec<_> = coins.zip(self.had).filter(|c| c.1).map(|c| (c.0.x as f32, c.0.y as f32)).collect();
         for (i, px, py, emitter) in &mut e.objects {
             let near = (*px - middle.0).abs() < self.width * 0.6;
             let o = &self.level.objects[*i];
@@ -1181,6 +1211,7 @@ impl Play {
                     let b = &self.course.boxes[t.0];
                     b.x as f32 == o.x && b.y as f32 == o.y
                 });
+            let gone = gone || (o.id == 142 && had.contains(&(o.x, o.y)));
             emitter.run(near && !gone);
             emitter.update(dt, *px, *py, r);
         }
@@ -1321,6 +1352,12 @@ impl Play {
         b.x as f32 == o.x && b.y as f32 == o.y
     }
 
+    /// Whether the coin with this box was collected in an earlier run.
+    fn had_coin(&self, index: usize) -> bool {
+        let coins = self.course.boxes.iter().enumerate().filter(|(_, b)| b.id == 142);
+        coins.zip(self.had).any(|((i, _), had)| had && i == index)
+    }
+
     /// A collected coin hops up, then drops away.
     fn draw_taken(&self, canvas: &mut Canvas, index: usize, age: f32, ox: f32, oy: f32) {
         if age >= COIN_TIME {
@@ -1338,7 +1375,8 @@ impl Play {
         let left = ((COIN_TIME - age) / 0.2).min(1.0);
         let frame = (self.time * 10.0) as usize % 4 + 1;
         let look = PLAIN.opacity(seen * left);
-        canvas.sprite(&format!("secretCoin_01_{frame:03}"), x, b.y as f32 + oy + hop, look);
+        let kind = if self.had_coin(index) { "b_01" } else { "01" };
+        canvas.sprite(&format!("secretCoin_{kind}_{frame:03}"), x, b.y as f32 + oy + hop, look);
     }
 
     fn draw_object(&self, canvas: &mut Canvas, layer: i32, index: usize, ox: f32, oy: f32) {
@@ -1361,6 +1399,8 @@ impl Play {
         let pose = Pose {
             x, y, scale, opacity, pulse: self.pulse, ring: self.ring, time: self.time, flash,
             palette: self.palette,
+            had: o.id == 142
+                && (0..self.course.boxes.len()).any(|i| self.is_box(i, o) && self.had_coin(i)),
         };
         scenery::draw(canvas, o, layer, &pose);
     }

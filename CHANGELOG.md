@@ -34,6 +34,17 @@ All versions of Tangent, newest first.
   properly and may leave the screen, spiders and robots run at the right pace, and trails use the character's
   own colours
 - Menus are laid out like the original's in squarer windows, instead of overlapping
+- Sparks have sharp corners, drawn with the game's own picture
+- Coins you already have are drawn as see-through outlines, as in the original
+- The stars near the end of Stereo Madness beat with the music
+- Pausing over and over no longer slows the game down: like the original, each attempt allows a few quick
+  pauses and ignores more of them
+- Everything is saved when the game closes, even in the middle of an attempt, and a save that gets interrupted
+  no longer damages the old one
+
+### Removed
+
+- The sound when picking up a coin, which the original doesn't have
 
 ### Known issues
 

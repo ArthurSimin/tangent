@@ -160,6 +160,14 @@ impl Runner {
         self.time = 0.0;
     }
 
+    /// Brings one kind onto the screen, for test pictures.
+    pub fn show(&mut self, kind: usize) {
+        while self.kind != KINDS[kind % KINDS.len()] {
+            self.respawn();
+        }
+        (self.wait, self.y) = (0.0, if self.flies() { 100.0 } else { BOTTOM });
+    }
+
     /// Lets go of the wave's line, which then fades on its own.
     fn end_line(&mut self) {
         if self.kind == Kind::Wave {
@@ -430,6 +438,17 @@ mod tests {
             let leaves = matches!(kind, Kind::Ship | Kind::Swing | Kind::Wave);
             assert!(!leaves || high > 230.0, "{kind:?} {high}");
         }
+    }
+
+    #[test]
+    fn every_kind_shows_up() {
+        let mut runner = runner(Kind::Cube);
+        let mut seen = [0; KINDS.len()];
+        for _ in 0..9000 {
+            runner.respawn();
+            seen[runner.kind as usize] += 1;
+        }
+        assert!(seen.iter().all(|&n| (800..1200).contains(&n)), "{seen:?}");
     }
 
     #[test]

@@ -79,7 +79,7 @@ The same recorded inputs were played in both games, and all 5,196 frames of vide
 1. Add settings
 2. ~~Fix ship trail alignment~~ (done in 1.1)
 3. ~~Improve the pause menu's animation to match Geometry Dash exactly~~ (done in 1.1)
-4. Remove coin sounds
+4. ~~Remove coin sounds~~ (done in 1.1)
 5. Add an AI MCP
 6. Add every main level (4 of 22 so far)
 

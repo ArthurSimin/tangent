@@ -14,13 +14,18 @@ pub fn config_dir() -> Option<PathBuf> {
     })
 }
 
-/// Writes one of Tangent's files; a failure is only reported.
+/// Writes one of Tangent's files; a failure is only reported. The old file
+/// stays whole until the new one is finished.
 pub fn save_file(name: &str, text: &str) {
     let Some(file) = config_dir().map(|d| d.join(name)) else { return };
     let result = file
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, text));
+        .and_then(|()| {
+            let new = file.with_extension("new");
+            std::fs::write(&new, text)?;
+            std::fs::rename(&new, &file)
+        });
     if let Err(e) = result {
         eprintln!("Couldn't save {}: {e}", file.display());
     }

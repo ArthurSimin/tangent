@@ -88,6 +88,7 @@ fn load(dir: PathBuf) -> Result<Assets, String> {
         assets.load_image(image)?;
     }
     assets.load_image_hd("GJ_gradientBG")?;
+    assets.load_image_low("square")?;
     assets.load_font("bigFont")?;
     assets.load_font("goldFont")?;
     assets.load_font("chatFont")?;
@@ -232,6 +233,16 @@ impl Game {
         if finished || close || news.attempts > 0 {
             self.rewards.check(&mut self.assets);
         }
+    }
+
+    /// Saves what hasn't been written yet, before the game closes.
+    fn save(&mut self) {
+        self.collect_news();
+        self.rewards.save();
+        if let Some(kit) = &self.kit {
+            self.profile = kit.profile.clone();
+        }
+        self.profile.save();
     }
 
     /// Switches scenes while the screen is black.
@@ -740,6 +751,13 @@ impl ApplicationHandler for App {
         }
         if quit {
             event_loop.exit();
+        }
+    }
+
+    /// Called however the game closes.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if self.view.is_some() {
+            self.game.save();
         }
     }
 
