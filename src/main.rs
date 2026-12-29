@@ -1,11 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod art;
 mod install;
 mod ui;
 
 use gpui::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowOptions, px, size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size,
 };
 
 fn main() {
@@ -17,7 +17,7 @@ fn main() {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(860.), px(560.)), cx);
+        let bounds = Bounds::centered(None, size(px(ui::WIDTH), px(ui::HEIGHT)), cx);
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -28,16 +28,11 @@ fn main() {
                     title: Some("Tangent".into()),
                     ..Default::default()
                 }),
-                // Linux draws our own title bar; other systems keep the native one.
+                // On Linux the launcher has its own close button; other systems keep their title bar.
                 window_decorations: Some(WindowDecorations::Client),
-                window_background: if cfg!(target_os = "linux") {
-                    WindowBackgroundAppearance::Transparent
-                } else {
-                    WindowBackgroundAppearance::Opaque
-                },
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| ui::Launcher::new()),
+            |window, cx| cx.new(|cx| ui::Launcher::new(window, cx)),
         );
         cx.spawn(async move |cx| {
             if let Err(error) = opened.await {

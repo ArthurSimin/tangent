@@ -2,6 +2,42 @@
 
 All versions of Tangent, newest first.
 
+## 1.2.0 (2026-12-29)
+
+### Added
+
+- **Base After Base**, **Cant Let Go**, **Jumper** and **Time Machine**, from start to finish, with mirror
+  portals, pink pads and pink orbs, and all their coins
+- **The mirror portal's animation**: everything slides across to its mirrored place, as in the original
+- **Settings**, laid out like the original's: volume, fullscreen, window size, VSync, FPS limit and counter,
+  progress bar, percentage with decimals, auto-retry, faster reset, hitboxes, practice options and more. What
+  doesn't work yet has the small lock.
+- **Achievements** and **Stats**, opened from the main menu
+- The gear in the pause menu opens the options
+- **Graphics options** as in the original: fullscreen, borderless, its fix, window size, texture quality and
+  smooth fix. Nothing changes until you press Apply.
+- With auto-retry off, a board shows how the attempt went
+- The percentage at the top of the screen while playing
+- **A new look for the launcher**, like the original's main menu: moving scenery, its buttons and its popups, drawn
+  with the pictures from your own installation
+
+### Fixed
+
+- Portals flash as in the original: sooner, stronger, and between their two halves
+- A click held since flying no longer uses the next jump orb after turning back into a cube
+- The percentage now counts the same length as the original's
+- The chains above the results board have their full size
+- The background and ground carry on from where they were when an attempt starts over
+- Practice mode shows the plain death effect, unless the new option is on
+- A block in Jumper, at 42 %, is see-through and can't be touched, as in the original
+- The words on buttons are centred, and a button snaps back as soon as you let go
+- The Icon Kit opens without the extra pop
+- The main menu starts over each time you come back to it, and Play opens the first level
+- Rods and jump rings pulse more: every beat makes them swell to full strength, also in quiet music
+- The end of a level: its sparks fly ahead of the wall, and blocks above the screen no longer slide into view
+- The results screen plays the original's sounds, and throws one star for each star won and many more orbs
+- The main menu's UFO stays nearly level and leaves sparks, and the ground covers whatever reaches below it
+
 ## 1.1.0 (2026-12-28)
 
 ### Added

@@ -6,6 +6,7 @@ use crate::{
     play::Progress,
     profile::Profile,
     render::{Canvas, HEIGHT, Look, PLAIN, View},
+    settings::Window,
     ui::{Action, Button, Buttons, Slider, rgb},
 };
 
@@ -64,7 +65,7 @@ impl Pause {
                 Button::new("sideBtn_death_001", 36.0, 284.2 + up * 2.0, 1.0, Locked),
                 Button::new("sideBtn_marker_001", 36.0, 250.0 + up * 2.0, 1.0, Locked),
                 Button::new("sideBtn_quests_001", 36.0, 216.0 + up * 2.0, 1.0, Locked),
-                Button::new("sideBtn_options_001", right, 284.2 + up * 2.0, 1.0, Locked),
+                Button::new("sideBtn_options_001", right, 284.2 + up * 2.0, 1.0, OpenPanel(Window::Options)),
                 Button::new("sideBtn_hide_001", right, 250.0 + up * 2.0, 1.0, Peek),
             ]
         };
@@ -152,7 +153,7 @@ mod tests {
     #[test]
     fn sliders_follow_the_pointer_only_while_held() {
         let mut menu = Pause::new((569.0, 320.0), false, &Profile::default());
-        let assets = Assets::new(Default::default());
+        let assets = Assets::new(Default::default(), 2);
         assert!(!menu.drag(&assets, 100.0, 70.0));
         menu.press(&assets, menu.music.x, 70.0);
         assert!((menu.music.value - 0.5).abs() < 0.01);

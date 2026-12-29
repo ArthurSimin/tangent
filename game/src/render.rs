@@ -86,6 +86,18 @@ pub struct Canvas<'a> {
     pub zoom: (f32, f32, f32),
     /// How visible everything is, on top of each thing's own opacity.
     pub fade: f32,
+    /// Only what is between these heights is seen. For things that are
+    /// upright; the rest isn't cut.
+    pub clip: Option<(f32, f32)>,
+    /// How far everything has moved to the other side, as in a mirror: 0 is
+    /// as usual, 1 fully mirrored. In between things keep their size and only
+    /// change places.
+    pub mirror: f32,
+    /// What is drawn moves across together, around this point; without one,
+    /// each picture goes by its own middle.
+    pub anchor: Option<f32>,
+    /// What is drawn moves across but doesn't turn around.
+    pub unturned: bool,
     sizes: &'a [(f32, f32)],
     vertices: Vec<Vertex>,
     batches: Vec<(TextureId, Range<u32>)>,
@@ -96,6 +108,11 @@ impl Canvas<'_> {
     /// go to the bottom with 0, the middle with 1 and the top with 2.
     pub fn stick(&mut self, halves: f32) {
         self.lift = (self.height - HEIGHT) / 2.0 * halves;
+    }
+
+    /// Where something at `x` is while the view is being mirrored.
+    pub fn across(&self, x: f32) -> f32 {
+        x + (self.width - 2.0 * x) * self.mirror
     }
 
     pub fn sprite(&mut self, name: &str, x: f32, y: f32, look: Look) {
@@ -118,7 +135,27 @@ impl Canvas<'_> {
 
     /// Draws `f` with its top-left, top-right, bottom-right and bottom-left
     /// corners at the given points.
-    fn quad(&mut self, f: Frame, corners: [(f32, f32); 4], look: Look) {
+    fn quad(&mut self, f: Frame, mut corners: [(f32, f32); 4], look: Look) {
+        if self.mirror > 0.0 {
+            let middle = self.anchor.unwrap_or(corners.iter().map(|c| c.0).sum::<f32>() / 4.0);
+            let (to, side) = (self.across(middle), if self.mirror < 0.5 || self.unturned { 1.0 } else { -1.0 });
+            for corner in &mut corners {
+                corner.0 = to + (corner.0 - middle) * side;
+            }
+        }
+        // Shares of the picture cut off at the top and bottom.
+        let mut cut = (0.0, 0.0);
+        if let Some((low, high)) = self.clip {
+            let (top, bottom) = (corners[0].1 + self.lift, corners[3].1 + self.lift);
+            if top <= low || bottom >= high || top <= bottom {
+                return;
+            }
+            cut = (((top - high) / (top - bottom)).max(0.0), ((low - bottom) / (top - bottom)).max(0.0));
+            let (above, below) = (cut.0 * (top - bottom), cut.1 * (top - bottom));
+            for (corner, dy) in corners.iter_mut().zip([-above, -above, below, below]) {
+                corner.1 += dy;
+            }
+        }
         let (tw, th) = self.sizes[f.texture];
         let (w, h) = if f.rotated { (f.h, f.w) } else { (f.w, f.h) };
         let (l, t, r, b) = (f.x / tw, f.y / th, (f.x + w) / tw, (f.y + h) / th);
@@ -128,6 +165,11 @@ impl Canvas<'_> {
         } else {
             [[l, t], [r, t], [r, b], [l, b]]
         };
+        let [a, b, c, d] = uv;
+        let part = |from: [f32; 2], to: [f32; 2], k: f32| {
+            [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]
+        };
+        let uv = [part(a, d, cut.0), part(b, c, cut.0), part(c, b, cut.1), part(d, a, cut.1)];
         let [red, green, blue] = look.color;
         let start = self.vertices.len() as u32;
         for i in [0, 1, 2, 0, 2, 3] {
@@ -358,13 +400,13 @@ impl Renderer {
             sizes: Vec::new(),
             vertices,
         };
-        this.upload(Image { width: 1, height: 1, rgba: vec![255; 4] });
+        this.upload(Image { width: 1, height: 1, zoom: 1.0, rgba: vec![255; 4] });
         Ok((this, adapter))
     }
 
     fn upload(&mut self, image: Image) {
         let (mut w, mut h) = (image.width, image.height);
-        self.sizes.push((w as f32, h as f32));
+        self.sizes.push((w as f32 * image.zoom, h as f32 * image.zoom));
         let mut pixels = image.rgba;
         for p in pixels.chunks_exact_mut(4) {
             let a = p[3] as u32;
@@ -422,6 +464,12 @@ impl Renderer {
         }));
     }
 
+    /// Lets go of every picture but the white pixel, before others come.
+    pub fn forget(&mut self) {
+        self.textures.truncate(1);
+        self.sizes.truncate(1);
+    }
+
     pub fn draw(
         &mut self,
         target: &wgpu::TextureView,
@@ -440,6 +488,10 @@ impl Renderer {
             lift: 0.0,
             zoom: (1.0, 0.0, 0.0),
             fade: 1.0,
+            clip: None,
+            mirror: 0.0,
+            anchor: None,
+            unturned: false,
             sizes: &self.sizes,
             vertices: Vec::new(),
             batches: Vec::new(),

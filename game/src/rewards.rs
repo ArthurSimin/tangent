@@ -7,7 +7,7 @@ use crate::{
     play::{LEVELS, Progress},
     profile::{COLORS, KINDS, Kind, Palette, Profile, load_file, save_file},
     render::{Canvas, Look, PLAIN},
-    select::stars_and_orbs,
+    select::{place, stars_and_orbs},
     ui::{bounce_out, rgb},
 };
 use std::collections::{HashMap, VecDeque};
@@ -261,6 +261,28 @@ impl Unlock {
     }
 }
 
+/// A line in the list of achievements.
+pub struct Feat {
+    pub name: String,
+    pub text: String,
+    pub done: bool,
+    pub item: Option<Item>,
+}
+
+/// What an achievement says once it's earned.
+fn past(text: &str) -> String {
+    for (now, then) in [
+        ("Complete ", "Completed "), ("Collect ", "Collected "), ("Jump ", "Jumped "), ("Do ", "Did "),
+        ("Crash ", "Crashed "), ("Like ", "Liked "), ("Follow ", "Followed "),
+        ("Subscribe ", "Subscribed "), ("Rate ", "Rated "),
+    ] {
+        if let Some(rest) = text.strip_prefix(now) {
+            return format!("{then}{rest}");
+        }
+    }
+    text.into()
+}
+
 fn read_table() -> Vec<Unlock> {
     include_str!("unlocks.txt")
         .lines()
@@ -396,6 +418,64 @@ impl Rewards {
 
     pub fn unlock(&self, item: Item) -> Option<&Unlock> {
         self.places.get(&item).map(|&i| &self.table[i])
+    }
+
+    /// The achievements: first the levels in order, practice before normal,
+    /// then the rest by what they ask for and how much of it.
+    pub fn feats(&self) -> Vec<Feat> {
+        let order = |unlock: &Unlock| {
+            let text = &unlock.text;
+            if let Some(level) = text.split('\'').nth(1).and_then(place) {
+                let kind = if text.ends_with("Practice mode") { 0 } else { 1 };
+                return (text.starts_with("Collect") as usize, level * 2 + kind, String::new());
+            }
+            let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+            let words = text.chars().filter(|c| !c.is_ascii_digit() && *c != ',').collect();
+            (2, digits.parse().unwrap_or(0), words)
+        };
+        let mut list: Vec<_> =
+            self.table.iter().zip(&self.open).filter(|(u, _)| !u.text.contains("{}")).collect();
+        list.sort_by_cached_key(|(u, _)| {
+            let (group, number, words) = order(u);
+            (group, words, number)
+        });
+        list.into_iter()
+            .map(|(u, &done)| Feat {
+                name: u.name.clone(),
+                text: if done { past(&u.text) } else { u.text.clone() },
+                done,
+                item: u.items.first().copied(),
+            })
+            .collect()
+    }
+
+    /// The statistics, in the original's order. Tangent has nothing to count
+    /// for some of them.
+    pub fn numbers(&self) -> Vec<(&'static str, u32)> {
+        let results = load_results();
+        let [stars, coins, orbs] = earned(&results);
+        let levels = results.iter().filter(|r| r.best == 100).count() as u32;
+        vec![
+            ("Total Jumps", self.stats.jumps),
+            ("Total Attempts", self.stats.attempts),
+            ("Collected Stars", stars),
+            ("Collected Moons", 0),
+            ("Collected Diamonds", 0),
+            ("Total orbs collected", orbs),
+            ("Completed Levels", levels),
+            ("Completed Online Levels", 0),
+            ("Completed Insane Levels", 0),
+            ("Completed Demon Levels", 0),
+            ("Completed Daily Levels", 0),
+            ("Collected Secret Coins", coins),
+            ("Collected User Coins", 0),
+            ("Completed Map Packs", 0),
+            ("Completed Gauntlets", 0),
+            ("Liked/Disliked Levels", 0),
+            ("Rated Levels", 0),
+            ("Collected List Rewards", 0),
+            ("Players destroyed", self.stats.kills),
+        ]
     }
 
     /// Opens everything that has been earned; returns what is new.

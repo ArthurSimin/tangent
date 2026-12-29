@@ -1,24 +1,37 @@
-use crate::install::{self, Install};
-use gpui::{
-    Context, Decorations, Div, FontWeight, KeyDownEvent, MouseButton, PathPromptOptions, Rgba,
-    SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
-};
+//! The launcher's screens, laid out like the original's main menu and popups.
 
-/// The Nord palette, https://www.nordtheme.com
-mod nord {
-    pub const BASE: u32 = 0x2e3440;
-    pub const RAISED: u32 = 0x3b4252;
-    pub const HOVER: u32 = 0x434c5e;
-    pub const LINE: u32 = 0x4c566a;
-    pub const TEXT: u32 = 0xeceff4;
-    pub const MUTED: u32 = 0xb4bccb; // dimmed snow storm, readable on BASE and RAISED
-    pub const TEAL: u32 = 0x8fbcbb;
-    pub const ICE: u32 = 0x88c0d0;
-    pub const BLUE: u32 = 0x81a1c1;
-    pub const DEEP: u32 = 0x5e81ac;
-    pub const RED: u32 = 0xbf616a;
-    pub const GREEN: u32 = 0xa3be8c;
-}
+use crate::{
+    art::{self, Art, Picture},
+    install::{self, Install},
+};
+use gpui::{
+    AnyElement, BoxShadow, Context, Decorations, Div, ElementId, FocusHandle, FontWeight, KeyDownEvent,
+    MouseButton, MouseUpEvent, ObjectFit, PathPromptOptions, Rgba, Role, SharedString, Stateful, Window, div,
+    img, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba,
+};
+use std::time::Instant;
+
+pub const WIDTH: f32 = 860.0;
+pub const HEIGHT: f32 = 560.0;
+/// Window pixels per layout unit: like the game, the launcher is 320 units tall.
+const UNIT: f32 = HEIGHT / 320.0;
+const WIDE: f32 = WIDTH / UNIT;
+
+/// How far the ground reaches up, and the speeds of the original's main menu.
+const GROUND: f32 = 90.0;
+const GROUND_SPEED: f32 = 311.58;
+const BACKGROUND_SPEED: f32 = GROUND_SPEED / 10.0;
+const GROUND_TILE: f32 = 128.0;
+const BACKGROUND_TILE: f32 = WIDE + 40.0;
+const BLUE: [f32; 3] = [0.0, 0.4, 1.0];
+const GROUND_BLUE: [f32; 3] = [0.0, 0.32, 0.8];
+
+/// A held button grows to this size, bouncing.
+const HELD: f32 = 1.26;
+const HELD_TIME: f32 = 0.3;
+
+const WHITE: u32 = 0xffffff;
+const GOLD: u32 = 0xffd23c;
 
 enum Screen {
     Setup,
@@ -31,16 +44,38 @@ pub struct Launcher {
     selected: Option<usize>,
     error: Option<SharedString>,
     picking: bool,
+    title: Option<Picture>,
+    /// The pictures of the chosen installation. Without them, plain shapes
+    /// take their place.
+    art: Option<Art>,
+    /// The folder and scale `art` was last read for.
+    art_for: Option<(std::path::PathBuf, f32)>,
+    /// The button held down, and since when.
+    held: Option<(ElementId, Instant)>,
+    /// Seconds the scenery has moved.
+    time: f32,
+    drawn: Instant,
+    focus: FocusHandle,
 }
 
 impl Launcher {
-    pub fn new() -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Keys only arrive when something has focus.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         let mut this = Self {
             screen: Screen::Setup,
             found: Vec::new(),
             selected: None,
             error: None,
             picking: false,
+            title: None,
+            art: None,
+            art_for: None,
+            held: None,
+            time: 0.0,
+            drawn: Instant::now(),
+            focus,
         };
         if let Some(path) = install::config_file().and_then(|f| install::load(&f)) {
             match Install::open(&path) {
@@ -142,172 +177,417 @@ impl Launcher {
         cx.notify();
     }
 
+    /// Reads the pictures again when the folder or the screen's scale changes.
+    fn load_art(&mut self, scale: f32) {
+        let install = match &self.screen {
+            Screen::Home(install) => Some(install),
+            Screen::Setup => self.selected.and_then(|i| self.found.get(i)),
+        };
+        let wanted = install.map(|i| (i.resources.clone(), scale));
+        if self.title.is_none() || self.art_for.as_ref().map(|a| a.1) != wanted.as_ref().map(|w| w.1) {
+            self.title = art::title(292.0, scale);
+        }
+        if wanted == self.art_for {
+            return;
+        }
+        self.art = wanted.as_ref().and_then(|(resources, scale)| {
+            Art::load(resources, *scale).inspect_err(|e| eprintln!("{e}")).ok()
+        });
+        self.art_for = wanted;
+    }
+
+    fn sprite(&self, name: &str) -> Option<Picture> {
+        self.art.as_ref()?.sprite(name)
+    }
+
+    /// A line of text in one of the game's fonts, `size` as in the game.
+    fn text(&self, font: &str, text: &str, size: f32, most: f32) -> AnyElement {
+        if let Some(picture) = self.art.as_ref().and_then(|a| a.text(font, text, size, most)) {
+            return show(&picture, 1.0).into_any_element();
+        }
+        let (height, color) = match font {
+            "bigFont" => (32.0, WHITE),
+            "goldFont" => (28.0, GOLD),
+            _ => (19.0, WHITE),
+        };
+        div()
+            .flex_none()
+            .max_w(units(most))
+            .truncate()
+            .text_size(units(height * size))
+            .text_color(rgb(color))
+            .when(font != "chatFont", |s| s.font_weight(FontWeight::BLACK))
+            .child(text.to_owned())
+            .into_any_element()
+    }
+
+    /// Longer text in the plain font, over several centred lines.
+    fn note(&self, text: &str, size: f32, most: f32) -> Div {
+        const LETTER: f32 = 9.6;
+        let letters = (most / (LETTER * size)) as usize;
+        let mut lines = vec![String::new()];
+        for word in text.split_whitespace() {
+            let line = lines.last_mut().unwrap();
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > letters {
+                lines.push(word.to_owned());
+            } else {
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+            }
+        }
+        let lines = lines.iter().map(|l| self.text("chatFont", l, size, most));
+        div().flex().flex_col().items_center().children(lines)
+    }
+
+    /// Something to press that swells while it's held and snaps back after.
+    fn button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        (width, height): (f32, f32),
+        face: impl Fn(f32) -> AnyElement,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let size = match &self.held {
+            Some((held, since)) if *held == ElementId::from(id) => {
+                1.0 + (HELD - 1.0) * bounce_out(since.elapsed().as_secs_f32() / HELD_TIME)
+            }
+            _ => 1.0,
+        };
+        let hold = cx.listener(move |this, _, _, cx| {
+            this.held = Some((id.into(), Instant::now()));
+            cx.notify();
+        });
+        focusable(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .relative()
+            .flex_none()
+            .w(units(width))
+            .h(units(height))
+            .on_mouse_down(MouseButton::Left, hold)
+            .child(
+                div()
+                    .absolute()
+                    .left(units(width * (1.0 - size) / 2.0))
+                    .top(units(height * (1.0 - size) / 2.0))
+                    .w(units(width * size))
+                    .h(units(height * size))
+                    .child(face(size)),
+            )
+    }
+
+    /// A green button with words on it.
+    fn wide_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        const HEIGHT: f32 = 30.0;
+        let art = self.art.as_ref();
+        let back = art.and_then(|a| a.panel("GJ_button_01", width, HEIGHT));
+        let words = art.and_then(|a| a.text("goldFont", label, 0.7, width - 16.0));
+        let face = |size: f32| match (&back, &words) {
+            (Some(back), Some(words)) => middle()
+                .relative()
+                .child(div().absolute().top_0().left_0().child(show(back, size)))
+                .child(show(words, size))
+                .into_any_element(),
+            _ => middle()
+                .rounded(units(6.0))
+                .border_color(rgb(0x000000))
+                .border_3()
+                .shadow(outline())
+                .bg(rgb(0x7ade2d))
+                .text_size(units(14.0 * size))
+                .text_color(rgb(WHITE))
+                .font_weight(FontWeight::BLACK)
+                .child(label)
+                .into_any_element(),
+        };
+        self.button(id, label, (width, HEIGHT), face, cx)
+    }
+
+    /// A round button from a sprite, or a green circle with a sign.
+    fn sprite_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        name: &str,
+        (side, sign): (f32, &'static str),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let picture = self.sprite(name);
+        let (width, height) = picture.as_ref().map_or((side, side), |p| (p.width, p.height));
+        let face = |size: f32| match &picture {
+            Some(picture) => show(picture, size).into_any_element(),
+            None => middle()
+                .rounded_full()
+                .border_4()
+                .border_color(rgb(0x000000))
+                .bg(rgb(0x7ade2d))
+                .text_size(units(side * 0.5 * size))
+                .text_color(rgb(GOLD))
+                .child(sign)
+                .into_any_element(),
+        };
+        self.button(id, label, (width, height), face, cx)
+    }
+
+    fn scenery(&self) -> Div {
+        let tiles = |name: &str, size: f32, color: [f32; 3], moved: f32, top: f32| {
+            let picture = self.art.as_ref().and_then(|a| a.tile(name, size, color));
+            let first = -(moved % size);
+            let count = (WIDE / size).ceil() as usize + 1;
+            picture.into_iter().flat_map(move |p| {
+                (0..count).map(move |i| {
+                    // Each tile reaches a little under the next, so no gap shows.
+                    let left = units(first + i as f32 * size);
+                    show(&p, 1.0).w(units(size + 0.6)).absolute().top(units(top)).left(left)
+                })
+            })
+        };
+        let top = 320.0 - GROUND;
+        let (behind, below) = (self.time * BACKGROUND_SPEED, self.time * GROUND_SPEED);
+        let shade = |angle: f32| {
+            let dark = linear_gradient(
+                angle,
+                linear_color_stop(rgba(0x00000070), 0.0),
+                linear_color_stop(rgba(0x00000000), 1.0),
+            );
+            div().absolute().top(units(top)).h(units(GROUND)).w(units(90.0)).bg(dark)
+        };
+        let line = |angle: f32| {
+            let light = linear_gradient(
+                angle,
+                linear_color_stop(rgba(0xffffff00), 0.0),
+                linear_color_stop(rgba(0xffffffff), 1.0),
+            );
+            div().absolute().top(units(top - 0.5)).h(units(1.0)).w(units(WIDE / 2.0)).bg(light)
+        };
+        div()
+            .absolute()
+            .size_full()
+            .bg(linear_gradient(
+                180.0,
+                linear_color_stop(rgb(0x003a94), 0.0),
+                linear_color_stop(rgb(0x0066ff), 1.0),
+            ))
+            .children(tiles("game_bg_01_001", BACKGROUND_TILE, BLUE, behind, 320.0 - BACKGROUND_TILE))
+            .child(div().absolute().top(units(top)).w_full().h(units(GROUND)).bg(rgb(0x0047b3)))
+            .children(tiles("groundSquare_01_001", GROUND_TILE, GROUND_BLUE, below, top))
+            .child(shade(90.0).left_0())
+            .child(shade(270.0).right_0())
+            .child(line(90.0).left_0())
+            .child(line(270.0).right_0())
+    }
+
+    /// The question where the game is, in a popup like the game's own.
     fn setup(&self, cx: &mut Context<Self>) -> Div {
+        const SIZE: (f32, f32) = (370.0, 236.0);
+        const ROW: (f32, f32) = (330.0, 42.0);
         let intro = if self.found.is_empty() {
             "We couldn't find it in your Steam libraries. Choose the folder that contains GeometryDash.exe."
         } else {
             "We found this in your Steam libraries. Use it, or choose another folder."
         };
-        column()
-            .child(heading("Where is Geometry Dash installed?"))
-            .child(div().mt_2().text_color(rgb(nord::MUTED)).child(intro))
-            .child(
-                div()
-                    .id("installs")
-                    .mt_6()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .max_h(px(210.))
-                    .overflow_y_scroll()
-                    .children(self.found.iter().enumerate().map(|(i, install)| {
-                        let selected = self.selected == Some(i);
-                        focusable(("install", i))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap_4()
-                            .p_4()
-                            .rounded_lg()
-                            .bg(rgb(nord::RAISED))
-                            .border_color(rgb(if selected { nord::ICE } else { nord::RAISED }))
-                            .hover(|s| s.bg(rgb(nord::HOVER)))
-                            .child(radio(selected))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().font_weight(FontWeight::MEDIUM).child("Geometry Dash"))
-                                    .child(path_text(install)),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.selected = Some(i);
-                                this.error = None;
-                                cx.notify();
-                            }))
-                    })),
-            )
-            .children(self.error.clone().map(|error| {
-                div()
-                    .mt_4()
-                    .px_4()
-                    .py_3()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(nord::RED))
-                    .text_sm()
-                    .child(error)
-            }))
-            .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_3()
-                    .child(
-                        secondary("browse", if self.picking { "Choosing…" } else { "Choose folder…" })
-                            .on_click(cx.listener(|this, _, _, cx| this.browse(cx))),
-                    )
-                    .when(self.selected.is_some(), |row| {
-                        row.child(
-                            primary("continue", "Use this folder")
-                                .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+        let row = |(i, install): (usize, &Install)| {
+            let chosen = self.selected == Some(i);
+            let mark = match self.sprite(if chosen { "GJ_checkOn_001" } else { "GJ_checkOff_001" }) {
+                Some(mark) => show(&mark, 0.75).into_any_element(),
+                None => div()
+                    .size(units(18.0))
+                    .rounded(units(4.0))
+                    .border_2()
+                    .border_color(rgb(0x000000))
+                    .bg(rgb(if chosen { 0x7ade2d } else { 0x777777 }))
+                    .into_any_element(),
+            };
+            focusable(("install", i))
+                .role(Role::RadioButton)
+                .aria_label(install.path.display().to_string())
+                .flex_none()
+                .w(units(ROW.0))
+                .h(units(ROW.1))
+                .flex()
+                .items_center()
+                .gap(units(8.0))
+                .rounded(units(6.0))
+                .bg(rgba(0x00000050))
+                .hover(|s| s.bg(rgba(0x00000070)))
+                .child(middle().flex_none().w(units(36.0)).child(mark))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(units(2.0))
+                        .child(self.text("bigFont", "Geometry Dash", 0.45, 270.0))
+                        .child(self.path(install, 270.0)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.selected = Some(i);
+                    this.error = None;
+                    cx.notify();
+                }))
+        };
+        let browse = if self.picking { "Choosing..." } else { "Choose folder" };
+        let back = self.art.as_ref().and_then(|a| a.panel("GJ_square01", SIZE.0, SIZE.1));
+        middle().absolute().bg(rgba(0x00000096)).child(
+            div()
+                .relative()
+                .w(units(SIZE.0))
+                .h(units(SIZE.1))
+                .map(|s| match back {
+                    Some(back) => s.child(show(&back, 1.0).absolute()),
+                    None => s
+                        .rounded(units(8.0))
+                        .border_3()
+                        .border_color(rgb(0x000000))
+                        .shadow(outline())
+                        .bg(rgb(0x995533)),
+                })
+                .child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .py(units(14.0))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(self.text("goldFont", "Where is Geometry Dash?", 0.8, 330.0))
+                        .child(self.note(intro, 0.6, 320.0).mt(units(5.0)))
+                        .when(self.found.is_empty() && self.error.is_none(), |s| {
+                            s.children(self.title.as_ref().map(|t| show(t, 0.8).mt(units(24.0))))
+                        })
+                        .child(
+                            div()
+                                .id("installs")
+                                .mt(units(8.0))
+                                .flex()
+                                .flex_col()
+                                .gap(units(4.0))
+                                .max_h(units(ROW.1 * 2.0 + 4.0))
+                                .overflow_y_scroll()
+                                .children(self.found.iter().enumerate().map(row)),
                         )
-                    }),
-            )
+                        .children(self.error.as_ref().map(|e| self.warning(e, 330.0).mt(units(6.0))))
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .flex()
+                                .gap(units(14.0))
+                                .child(
+                                    self.wide_button("browse", browse, 130.0, cx)
+                                        .on_click(cx.listener(|this, _, _, cx| this.browse(cx))),
+                                )
+                                .when(self.selected.is_some(), |s| {
+                                    s.child(
+                                        self.wide_button("continue", "Use this", 100.0, cx)
+                                            .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+                                    )
+                                }),
+                        ),
+                ),
+        )
     }
 
     fn home(&self, install: &Install, cx: &mut Context<Self>) -> Div {
-        let build = install.steam_build.clone().unwrap_or_else(|| "Unknown".into());
-        let geode = if install.has_geode { "Installed" } else { "Not installed" };
-        column()
-            .child(heading("Geometry Dash is linked"))
+        let build = install.steam_build.as_ref().map(|b| format!("Steam build {b}"));
+        let geode = if install.has_geode { "Geode installed" } else { "no Geode" };
+        let facts = format!("{}, {geode}", build.as_deref().unwrap_or("Unknown build"));
+        div()
+            .absolute()
+            .size_full()
+            .children(self.title.as_ref().map(|t| at((WIDE - t.width) / 2.0, 26.0).child(show(t, 1.0))))
             .child(
-                div()
-                    .mt_2()
-                    .text_color(rgb(nord::MUTED))
-                    .child("The launcher only reads this folder. It never changes your game."),
+                middle().absolute().top(units(95.0)).h(units(125.0)).child(
+                    self.sprite_button("play", "Play", "GJ_playBtn_001", (100.0, "▶"), cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+                ),
             )
+            .children(self.error.as_ref().map(|e| {
+                div().absolute().top(units(188.0)).w_full().flex().justify_center().child(self.warning(e, 360.0))
+            }))
             .child(
-                div()
-                    .mt_6()
-                    .p_5()
-                    .rounded_lg()
-                    .bg(rgb(nord::RAISED))
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(div().size_2().rounded_full().bg(rgb(nord::GREEN)))
-                                            .child("Installation found"),
-                                    )
-                                    .child(path_text(install)),
-                            )
-                            .child(
-                                secondary("change", "Change")
-                                    .on_click(cx.listener(|this, _, _, cx| this.change_folder(cx))),
-                            ),
-                    )
-                    .child(div().h(px(1.)).bg(rgb(nord::LINE)))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_10()
-                            .child(fact("Steam build", build))
-                            .child(fact("Geode", geode.into())),
-                    ),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
+                at(0.0, 320.0 - GROUND)
+                    .w_full()
+                    .h(units(GROUND))
+                    .px(units(24.0))
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(rgb(nord::MUTED))
-                            .child(self.error.clone().unwrap_or_else(|| "The first four levels are playable so far.".into())),
+                            .flex()
+                            .flex_col()
+                            .gap(units(3.0))
+                            .child(self.text("bigFont", "Geometry Dash", 0.5, 300.0))
+                            .child(self.path(install, 300.0))
+                            .child(self.text("chatFont", &facts, 0.6, 300.0))
+                            .child(self.text("chatFont", "The first eight levels are playable so far.", 0.6, 300.0)),
                     )
                     .child(
-                        primary("play", "Play")
-                            .px_10()
-                            .py_3()
-                            .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+                        self.wide_button("change", "Change folder", 124.0, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_folder(cx))),
                     ),
             )
+    }
+
+    /// Where an installation is; the middle of a long one is left out.
+    fn path(&self, install: &Install, most: f32) -> AnyElement {
+        self.text("chatFont", &shorten(&install.path.display().to_string(), 62), 0.6, most)
+    }
+
+    fn warning(&self, text: &str, most: f32) -> Div {
+        div()
+            .px(units(10.0))
+            .py(units(4.0))
+            .rounded(units(5.0))
+            .border_1()
+            .border_color(rgb(0xff5a5a))
+            .bg(rgba(0x000000c0))
+            .child(self.note(text, 0.6, most - 20.0))
     }
 }
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.load_art(window.scale_factor() * UNIT);
+        // The scenery rests while another window, such as the game, is in front.
+        let now = Instant::now();
+        if window.is_window_active() {
+            self.time += (now - self.drawn).as_secs_f32().min(0.1);
+            window.request_animation_frame();
+        }
+        self.drawn = now;
         let own_frame = matches!(window.window_decorations(), Decorations::Client { .. })
             && cfg!(target_os = "linux");
         let content = match &self.screen {
             Screen::Setup => self.setup(cx),
             Screen::Home(install) => self.home(install, cx),
         };
+        let release = |this: &mut Self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>| {
+            if this.held.take().is_some() {
+                cx.notify();
+            }
+        };
         div()
+            .track_focus(&self.focus)
+            .relative()
             .size_full()
-            .flex()
-            .flex_col()
             .overflow_hidden()
-            .bg(rgb(nord::BASE))
-            .text_color(rgb(nord::TEXT))
+            .text_color(rgb(WHITE))
+            .on_mouse_up(MouseButton::Left, cx.listener(release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release))
+            .on_mouse_down(MouseButton::Left, move |_, window, _| {
+                if own_frame {
+                    window.start_window_move();
+                }
+            })
             .on_key_down(|event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
@@ -317,156 +597,101 @@ impl Render for Launcher {
                     }
                 }
             })
+            .child(self.scenery())
+            .child(content)
             .when(own_frame, |s| {
-                s.rounded_xl()
-                    .border_1()
-                    .border_color(rgb(nord::LINE))
-                    .child(titlebar())
+                s.child(
+                    at(4.0, 3.0).child(
+                        self.sprite_button("close", "Close", "GJ_closeBtn_001", (32.0, "×"), cx)
+                            .on_click(|_, window, _| window.remove_window()),
+                    ),
+                )
             })
-            .child(div().flex_1().min_h_0().flex().child(art()).child(content))
     }
 }
 
-fn titlebar() -> Div {
-    div()
-        .h(px(40.))
+fn units(size: f32) -> gpui::Pixels {
+    px(size * UNIT)
+}
+
+fn at(left: f32, top: f32) -> Div {
+    div().absolute().left(units(left)).top(units(top))
+}
+
+fn middle() -> Div {
+    div().size_full().flex().items_center().justify_center()
+}
+
+fn show(picture: &Picture, size: f32) -> gpui::Img {
+    img(picture.image.clone())
         .flex_none()
-        .flex()
-        .items_center()
-        .pl_4()
-        .pr_2()
-        .border_b_1()
-        .border_color(rgb(nord::RAISED))
-        .child(
-            div()
-                .flex_1()
-                .h_full()
-                .flex()
-                .items_center()
-                .text_sm()
-                .text_color(rgb(nord::MUTED))
-                .child("Tangent")
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
-        )
-        .child(window_button("minimize", "–", nord::HOVER).on_click(|_, w, _| w.minimize_window()))
-        .child(window_button("close", "×", nord::RED).on_click(|_, w, _| w.remove_window()))
+        .object_fit(ObjectFit::Fill)
+        .w(units(picture.width * size))
+        .h(units(picture.height * size))
 }
 
-fn window_button(id: &'static str, label: &'static str, hover: u32) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(28.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .hover(move |s| s.bg(rgb(hover)))
-        .child(label)
-}
-
-/// Side panel: an original skyline of blocks with a cube mid-jump.
-fn art() -> Div {
-    let block = |x: f32, height: f32, color: u32| {
-        div().absolute().bottom_0().left(px(x)).w(px(56.)).h(px(height)).bg(rgb(color))
+fn bounce_out(t: f32) -> f32 {
+    const N: f32 = 7.5625;
+    let t = t.clamp(0.0, 1.0) * 2.75;
+    let (t, rest) = match t {
+        t if t < 1.0 => (t, 0.0),
+        t if t < 2.0 => (t - 1.5, 0.75),
+        t if t < 2.5 => (t - 2.25, 0.9375),
+        t => (t - 2.625, 0.984_375),
     };
-    div()
-        .relative()
-        .w(px(224.))
-        .h_full()
-        .flex_none()
-        .overflow_hidden()
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(rgb(nord::RAISED), 0.),
-            linear_color_stop(rgb(nord::DEEP), 1.),
-        ))
-        .child(block(0., 56., nord::BLUE))
-        .child(block(56., 112., nord::DEEP))
-        .child(block(112., 56., nord::BLUE))
-        .child(block(168., 168., nord::DEEP))
-        .child(
-            div()
-                .absolute()
-                .left(px(68.))
-                .bottom(px(196.))
-                .size(px(56.))
-                .rounded_md()
-                .bg(rgb(nord::ICE))
-                .border_4()
-                .border_color(rgb(nord::TEXT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(px(18.)).bg(rgb(nord::BASE))),
-        )
-        .children([(20., 176., 14.), (38., 200., 10.), (52., 222., 6.)].map(|(x, y, s)| {
-            div().absolute().left(px(x)).bottom(px(y)).size(px(s)).bg(rgb(nord::TEAL))
-        }))
+    N * (t / 2.75).powi(2) + rest
 }
 
-fn column() -> Div {
-    div().flex_1().min_w_0().h_full().flex().flex_col().p_8()
+fn shorten(text: &str, most: usize) -> String {
+    let letters: Vec<char> = text.chars().collect();
+    if letters.len() <= most {
+        return text.to_owned();
+    }
+    let half = (most - 3) / 2;
+    let end = |part: &[char]| part.iter().collect::<String>();
+    format!("{}...{}", end(&letters[..half]), end(&letters[letters.len() - half..]))
 }
 
-fn heading(text: &'static str) -> Div {
-    div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(text)
+fn ring(color: Rgba, wide: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: color.into(),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(wide),
+        inset: false,
+    }]
 }
 
-fn path_text(install: &Install) -> Div {
-    div()
-        .mt_1()
-        .text_sm()
-        .text_color(rgb(nord::MUTED))
-        .child(install.path.display().to_string())
-}
-
-fn fact(label: &'static str, value: String) -> Div {
-    div()
-        .child(div().text_sm().text_color(rgb(nord::MUTED)).child(label))
-        .child(div().mt_1().child(value))
-}
-
-fn radio(selected: bool) -> Div {
-    let color: Rgba = rgb(if selected { nord::ICE } else { nord::MUTED });
-    div()
-        .size(px(18.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_2()
-        .border_color(color)
-        .when(selected, |s| s.child(div().size_2().rounded_full().bg(color)))
+/// The white line around the game's buttons and popups.
+fn outline() -> Vec<BoxShadow> {
+    ring(rgb(WHITE), 2.0)
 }
 
 /// A clickable box that can be reached with Tab and shows a ring when it is.
-fn focusable(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+fn focusable(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .tab_index(0)
         .cursor_pointer()
-        .border_2()
-        .focus_visible(|s| s.border_color(rgb(nord::TEXT)))
+        .rounded(units(6.0))
+        // Pressing something doesn't drag the window.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .focus_visible(|s| s.shadow(ring(rgba(0xffffff70), 4.0)))
 }
 
-fn button(id: &'static str, label: &'static str, color: u32) -> Stateful<Div> {
-    focusable(id)
-        .px_5()
-        .py_2()
-        .rounded_lg()
-        .bg(rgb(color))
-        .border_color(rgb(color))
-        .font_weight(FontWeight::MEDIUM)
-        .child(label)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn primary(id: &'static str, label: &'static str) -> Stateful<Div> {
-    button(id, label, nord::ICE)
-        .text_color(rgb(nord::BASE))
-        .hover(|s| s.bg(rgb(nord::TEAL)))
-}
+    #[test]
+    fn long_folders_lose_their_middle() {
+        assert_eq!(shorten("/games/gd", 20), "/games/gd");
+        assert_eq!(shorten("/abcdefghijklmnopqrstuvwxyz", 13), "/abcd...vwxyz");
+    }
 
-fn secondary(id: &'static str, label: &'static str) -> Stateful<Div> {
-    button(id, label, nord::HOVER).hover(|s| s.bg(rgb(nord::LINE)))
+    #[test]
+    fn buttons_settle_at_full_size() {
+        assert_eq!(bounce_out(0.0), 0.0);
+        assert!((bounce_out(1.0) - 1.0).abs() < 1e-5);
+    }
 }

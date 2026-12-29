@@ -23,21 +23,23 @@
 <p align="center"><i>Everything above is Tangent itself, playing Stereo Madness with all three coins.</i></p>
 
 > [!IMPORTANT]
-> Tangent plays the first four levels so far, and you need your own copy of Geometry Dash. The program contains none of the
-> game's art, music or levels: it reads them from your installation, and never changes anything there.
+> Tangent plays the first eight levels so far, and you need your own copy of Geometry Dash. The program contains
+> none of the game's art, music or levels: it reads them from your installation, and never changes anything there.
 
 ## What works
 
 - The main menu and the level selector
-- **Stereo Madness**, **Back On Track**, **Polargeist** and **Dry Out**, start to finish: cube, ship, pads,
-  orbs, gravity, all the coins, the ending and your saved best
+- **Stereo Madness**, **Back On Track**, **Polargeist**, **Dry Out**, **Base After Base**, **Cant Let Go**,
+  **Jumper** and **Time Machine**, start to finish: cube, ship, pads, orbs, gravity, mirror portals, all the
+  coins, the ending and your saved best
 - Practice mode, with checkpoints
 - The pause menu, with the original's keys
+- Settings, achievements and stats
 - The Icon Kit, with icons, trails, death effects and colours to unlock by playing
-- A launcher that finds Geometry Dash in your Steam libraries
+- A launcher in the style of the original's menu, which finds Geometry Dash in your Steam libraries
 
-The other levels, the settings, the shops, the editor and everything online aren't there yet. In the game, a
-small lock marks what doesn't work.
+The other levels, the shops, the editor and everything online aren't there yet. In the game, a small lock marks
+what doesn't work.
 
 ## How it improves on the original
 
@@ -76,12 +78,12 @@ The same recorded inputs were played in both games, and all 5,196 frames of vide
 
 ## Goals
 
-1. Add settings
+1. ~~Add settings~~ (done in 1.2)
 2. ~~Fix ship trail alignment~~ (done in 1.1)
 3. ~~Improve the pause menu's animation to match Geometry Dash exactly~~ (done in 1.1)
 4. ~~Remove coin sounds~~ (done in 1.1)
 5. Add an AI MCP
-6. Add every main level (4 of 22 so far)
+6. Add every main level (8 of 22 so far)
 
 Every new goal is either an idea from me (Arthur) or one from the community! Progress is tracked in
 [GOALS.MD](GOALS.MD), and you can [suggest one](../../issues/new). Finished work is listed in the

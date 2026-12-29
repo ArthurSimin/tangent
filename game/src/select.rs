@@ -62,6 +62,11 @@ const PAGES: [Page; 24] = [
     ComingSoon,
 ];
 
+/// Where a level is among all of them, playable or not.
+pub fn place(name: &str) -> Option<usize> {
+    PAGES.iter().position(|p| matches!(p, Level(level, ..) if level.eq_ignore_ascii_case(name)))
+}
+
 /// What finishing the level with this position is worth.
 pub fn stars_and_orbs(page: usize) -> (u32, u32) {
     match PAGES[page] {

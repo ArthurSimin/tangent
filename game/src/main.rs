@@ -17,6 +17,7 @@ mod rewards;
 mod runner;
 mod scenery;
 mod select;
+mod settings;
 mod shot;
 mod ui;
 
@@ -30,6 +31,7 @@ use render::{Canvas, Renderer, view};
 use rewards::{Item, Rewards};
 use runner::Runner;
 use select::Select;
+use settings::{Opt, Options, Panel, Window as Page};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -38,11 +40,11 @@ use std::{
 use ui::{Action, Popup};
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
-    event::{ElementState, MouseButton, WindowEvent},
+    dpi::{LogicalSize, PhysicalSize},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
-    window::{Fullscreen, Window, WindowId},
+    window::{CursorGrabMode, Fullscreen, Window, WindowId},
 };
 
 /// Time for each half of a scene change: out to black, then back in.
@@ -60,40 +62,58 @@ fn resources(game: &Path) -> Option<PathBuf> {
     .find(|p| p.join("GJ_GameSheet03-uhd.plist").is_file())
 }
 
-fn load(dir: PathBuf) -> Result<Assets, String> {
-    let mut assets = Assets::new(dir);
-    // Texture 0 is the renderer's own white pixel.
-    assets.reserve_white();
-    for sheet in ["GJ_LaunchSheet", "GJ_GameSheet02", "GJ_GameSheet03", "GJ_GameSheet04", "GJ_GameSheet",
-        "GJ_GameSheetGlow", "GJ_ShopSheet"] {
-        assets.load_sheet(sheet)?;
+const SHEETS: [&str; 7] = [
+    "GJ_LaunchSheet", "GJ_GameSheet02", "GJ_GameSheet03", "GJ_GameSheet04", "GJ_GameSheet", "GJ_GameSheetGlow",
+    "GJ_ShopSheet",
+];
+const PICTURES: [&str; 19] = [
+    "game_bg_01_001", "groundSquare_01_001", "square02b_001", "GJ_progressBar_001", "smallDot", "square01_001",
+    "square04_001", "GJ_square01", "GJ_square05", "GJ_button_01", "GJ_button_04", "slidergroove", "sliderBar",
+    "sliderBar2", "slidergroove_02", "GJ_button_02", "GJ_button_05", "sliderthumb", "sliderthumbsel",
+];
+
+/// Reads everything the screens share, a part at a time.
+struct Loading {
+    assets: Assets,
+    done: usize,
+}
+
+impl Loading {
+    const PARTS: usize = SHEETS.len() + 2;
+
+    /// `quality` is the player's choice: 0 for the best, or 1 to 3.
+    fn new(dir: PathBuf, quality: usize) -> Self {
+        let mut assets = Assets::new(dir, if quality == 0 { 2 } else { quality - 1 });
+        // Texture 0 is the renderer's own white pixel.
+        assets.reserve_white();
+        Self { assets, done: 0 }
     }
-    for image in [
-        "game_bg_01_001",
-        "groundSquare_01_001",
-        "square02b_001",
-        "GJ_progressBar_001",
-        "smallDot",
-        "square01_001",
-        "square04_001",
-        "GJ_square01",
-        "GJ_square05",
-        "GJ_button_01",
-        "GJ_button_04",
-        "slidergroove",
-        "sliderBar",
-        "sliderthumb",
-        "sliderthumbsel",
-    ] {
-        assets.load_image(image)?;
+
+    /// Reads the next part. Returns whether that was the last.
+    fn step(&mut self) -> Result<bool, String> {
+        let assets = &mut self.assets;
+        if let Some(sheet) = SHEETS.get(self.done) {
+            assets.load_sheet(sheet)?;
+        } else if self.done == SHEETS.len() {
+            for picture in PICTURES {
+                assets.load_image(picture)?;
+            }
+            assets.load_image_hd("GJ_gradientBG")?;
+            assets.load_image_low("square")?;
+        } else {
+            for font in ["bigFont", "goldFont", "chatFont"] {
+                assets.load_font(font)?;
+            }
+            assets.load_poses()?;
+        }
+        self.done += 1;
+        Ok(self.done >= Self::PARTS)
     }
-    assets.load_image_hd("GJ_gradientBG")?;
-    assets.load_image_low("square")?;
-    assets.load_font("bigFont")?;
-    assets.load_font("goldFont")?;
-    assets.load_font("chatFont")?;
-    assets.load_poses()?;
-    Ok(assets)
+
+    fn all(mut self) -> Result<Assets, String> {
+        while !self.step()? {}
+        Ok(self.assets)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -112,6 +132,8 @@ struct Game {
     kit: Option<Kit>,
     profile: Profile,
     rewards: Rewards,
+    /// The settings, achievements or stats, in front of the menu or a level.
+    panel: Option<Panel>,
     /// A message in front of everything.
     popup: Option<Popup>,
     pointer: (f32, f32),
@@ -119,8 +141,15 @@ struct Game {
     scene: Scene,
     /// The scene being faded to, and seconds since the fade began.
     fade: Option<(Scene, f32)>,
+    /// Pictures drawn in the last half second, and how long ago it began.
+    frames: (u32, f32),
+    fps: u32,
     /// The window's width over its height.
     shape: f32,
+    /// The pictures being read again, after the video options changed.
+    loading: Option<Loading>,
+    /// How large the screen is, once the window is on one.
+    screen: Option<(u32, u32)>,
 }
 
 impl Game {
@@ -137,13 +166,13 @@ impl Game {
         let size = render::view(shape);
         let mut menu = Menu::new(size, runner);
         menu.hint = !profile.visited;
-        menu.time = (seed % 8) as f32 * 5.0;
         Self {
             assets,
             menu,
             select: Select::new(size, 0),
             play: None,
             kit: None,
+            panel: None,
             popup: (!profile.accepted).then(|| Popup::notice(size)),
             profile,
             rewards,
@@ -151,8 +180,33 @@ impl Game {
             audio,
             scene: Scene::Menu,
             fade: None,
+            frames: (0, 0.0),
+            fps: 0,
             shape,
+            loading: None,
+            screen: None,
         }
+    }
+
+    /// Reads another part of the pictures. Returns whether they are all new.
+    fn load_more(&mut self) -> bool {
+        let Some(loading) = &mut self.loading else { return false };
+        match loading.step() {
+            Ok(false) => return false,
+            Ok(true) => {}
+            Err(e) => {
+                eprintln!("{e}");
+                self.loading = None;
+                return false;
+            }
+        }
+        if let Some(loading) = self.loading.take() {
+            self.assets = loading.assets;
+        }
+        icons::load_own(&mut self.assets, &mut self.profile);
+        self.menu.restart();
+        self.with_panel(|panel, profile| panel.lay_out(profile));
+        true
     }
 
     fn resize(&mut self, shape: f32) {
@@ -164,6 +218,9 @@ impl Game {
         }
         if let Some(kit) = &mut self.kit {
             kit.resize(view(shape));
+        }
+        if let Some(panel) = &mut self.panel {
+            panel.resize(view(shape), &self.profile);
         }
         if self.popup.as_ref().is_some_and(Popup::is_notice) {
             self.popup = Some(Popup::notice(view(shape)));
@@ -193,6 +250,17 @@ impl Game {
         }
         if let Some(popup) = &mut self.popup {
             popup.update(dt);
+        }
+        if let Some(panel) = &mut self.panel {
+            panel.update(dt);
+            if panel.gone() {
+                self.panel = None;
+            }
+        }
+        self.frames = (self.frames.0 + 1, self.frames.1 + dt);
+        if self.frames.1 >= 0.5 {
+            self.fps = (self.frames.0 as f32 / self.frames.1).round() as u32;
+            self.frames = (0, 0.0);
         }
         if self.rewards.update(dt)
             && let Some(audio) = &self.audio
@@ -279,10 +347,23 @@ impl Game {
             self.select.refresh();
             self.menu_music();
         }
+        // Both start over every time, except when leaving a level.
+        if scene == Scene::Menu {
+            self.menu.restart();
+        } else if scene == Scene::Select && self.scene == Scene::Menu {
+            self.select = Select::new(view(self.shape), 0);
+        }
         self.scene = scene;
     }
 
     fn menu_music(&mut self) {
+        if !self.profile.options.on(Opt::MenuMusic) {
+            if let Some(audio) = &mut self.audio {
+                audio.stop_song();
+                audio.stop_menu();
+            }
+            return;
+        }
         if let Some(audio) = &mut self.audio
             && let Err(e) = audio.menu_music(self.assets.dir())
         {
@@ -291,14 +372,33 @@ impl Game {
     }
 
     fn typing(&self) -> bool {
-        self.kit.as_ref().is_some_and(Kit::typing)
+        self.kit.as_ref().is_some_and(Kit::typing) || self.panel.as_ref().is_some_and(Panel::typing)
+    }
+
+    /// Whether a level is being played right now, with nothing in the way.
+    fn playing(&self) -> bool {
+        self.scene == Scene::Play
+            && self.popup.is_none()
+            && self.panel.is_none()
+            && self.play.as_ref().is_some_and(|p| !p.in_menu())
+    }
+
+    /// Lays the open window out again after something in it changed.
+    fn with_panel(&mut self, change: impl FnOnce(&mut Panel, &mut Profile)) {
+        if let Some(panel) = &mut self.panel {
+            change(panel, &mut self.profile);
+            panel.load(&mut self.assets);
+        }
     }
 
     /// Jumps, or lets go. Returns false while a menu is in the way.
     fn jump(&mut self, down: bool) -> bool {
         match &mut self.play {
             Some(play)
-                if self.scene == Scene::Play && !play.in_menu() && self.popup.is_none() =>
+                if self.scene == Scene::Play
+                    && !play.in_menu()
+                    && self.popup.is_none()
+                    && self.panel.is_none() =>
             {
                 play.press(down);
                 true
@@ -347,7 +447,69 @@ impl Game {
                     self.profile.save();
                 }
             }
+            Action::OpenLevels
+                if self.profile.options.on(Opt::ConfirmExit)
+                    && self.scene == Scene::Play
+                    && self.play.as_ref().is_some_and(Play::paused) =>
+            {
+                self.popup = Some(Popup::leave(view(self.shape)));
+            }
             Action::OpenLevels => go(Scene::Select),
+            Action::LeaveLevel => {
+                go(Scene::Select);
+                self.popup = None;
+            }
+            Action::OpenPanel(page) => {
+                if self.panel.is_none() {
+                    let view = view(self.shape);
+                    self.panel = Some(Panel::new(page, view, &self.profile, &self.rewards));
+                }
+                let screen = self.screen;
+                self.with_panel(|panel, profile| {
+                    screen.into_iter().for_each(|s| panel.fit(s));
+                    panel.open(page, profile);
+                });
+            }
+            Action::ClosePanel => self.with_panel(|panel, profile| panel.back(profile)),
+            Action::Toggle(option) => {
+                self.with_panel(|panel, profile| {
+                    profile.options.flip(option);
+                    panel.lay_out(profile);
+                });
+                self.profile.save();
+                if let Some(play) = &mut self.play {
+                    play.set_options(self.profile.options);
+                } else if option == Opt::MenuMusic {
+                    self.menu_music();
+                }
+            }
+            Action::About(name, text) => {
+                self.popup = Some(Popup::about(&self.assets, view(self.shape), name, text));
+            }
+            Action::Tab(tab) => self.with_panel(|panel, profile| panel.tab(tab, profile)),
+            Action::Turn(by) => self.with_panel(|panel, profile| panel.turn(by, profile)),
+            Action::Pick(option) => self.with_panel(|panel, profile| panel.pick(option, profile)),
+            Action::Size(by) => self.with_panel(|panel, _| panel.choose_size(by)),
+            Action::Quality(by) => self.with_panel(|panel, _| panel.choose_quality(by)),
+            Action::ApplyVideo => {
+                let mut new = false;
+                self.with_panel(|panel, profile| new = panel.apply(profile));
+                if new {
+                    self.profile.save();
+                    self.loading = Some(Loading::new(self.assets.dir().clone(), self.profile.quality));
+                } else {
+                    let text = "No changes have been made.";
+                    self.popup = Some(Popup::about(&self.assets, view(self.shape), "Graphics", text));
+                }
+            }
+            Action::EditFps => self.with_panel(|panel, _| panel.edit_fps()),
+            Action::ApplyFps => {
+                self.with_panel(|panel, profile| {
+                    profile.fps = panel.fps();
+                    panel.lay_out(profile);
+                });
+                self.profile.save();
+            }
             Action::OpenMenu => go(Scene::Menu),
             Action::PreviousPage => self.select.turn(-1),
             Action::NextPage => self.select.turn(1),
@@ -397,6 +559,13 @@ impl Game {
             popup.buttons.drag(&self.assets, x, y);
             return;
         }
+        if let Some(panel) = &mut self.panel {
+            if panel.drag(&self.assets, x, y) {
+                let (music, sound) = panel.volumes();
+                self.set_volumes(music, sound);
+            }
+            return;
+        }
         match self.scene {
             Scene::Kit => {
                 if let Some(kit) = &mut self.kit {
@@ -426,6 +595,9 @@ impl Game {
     }
 
     fn click(&mut self, down: bool, x: f32, y: f32) -> bool {
+        if self.loading.is_some() {
+            return false;
+        }
         if let Some(popup) = &mut self.popup {
             if down {
                 popup.buttons.press(&self.assets, x, y);
@@ -433,6 +605,21 @@ impl Game {
             }
             let action = popup.buttons.release();
             return self.act(action);
+        }
+        if let Some(panel) = &mut self.panel {
+            if !down {
+                let action = panel.release();
+                if panel.window == Page::Settings {
+                    self.profile.save();
+                }
+                return self.act(action);
+            }
+            // A press on a slider moves it right away.
+            if panel.press(&self.assets, x, y) {
+                let (music, sound) = panel.volumes();
+                self.set_volumes(music, sound);
+            }
+            return false;
         }
         if self.jump(down) {
             return false;
@@ -487,6 +674,9 @@ impl Game {
 
     /// The original's own keys, as listed in its settings.
     fn key(&mut self, key: KeyCode, text: Option<&str>, control: bool, down: bool) -> bool {
+        if self.loading.is_some() {
+            return false;
+        }
         if let (Some(popup), true) = (&self.popup, down) {
             let action = match key {
                 // The notice only goes away by accepting it.
@@ -494,6 +684,23 @@ impl Game {
                 KeyCode::Escape => Action::ClosePopup,
                 KeyCode::Space | KeyCode::Enter if popup.is_notice() => Action::Nothing,
                 KeyCode::Space | KeyCode::Enter => Action::ClosePopup,
+                _ => Action::Nothing,
+            };
+            return self.act(action);
+        }
+        if let Some(panel) = &mut self.panel {
+            let action = match key {
+                _ if !down => Action::Nothing,
+                KeyCode::Enter | KeyCode::NumpadEnter if panel.typing() => Action::ApplyFps,
+                KeyCode::Backspace if panel.typing() => {
+                    panel.type_fps(None);
+                    Action::Nothing
+                }
+                KeyCode::Escape => Action::ClosePanel,
+                _ if panel.typing() => {
+                    panel.type_fps(text);
+                    Action::Nothing
+                }
                 _ => Action::Nothing,
             };
             return self.act(action);
@@ -561,6 +768,9 @@ impl Game {
     }
 
     fn draw(screens: &Screens, canvas: &mut Canvas) {
+        if let Some(part) = screens.loading {
+            return menu::draw_loading(canvas, part);
+        }
         match screens.scene {
             Scene::Menu => screens.menu.draw(canvas),
             Scene::Select => screens.select.draw(canvas),
@@ -575,12 +785,22 @@ impl Game {
                 }
             }
         }
+        if let Some(panel) = screens.panel {
+            panel.draw(canvas);
+        }
         if let Some(popup) = screens.popup {
             popup.draw(canvas);
         }
         screens.rewards.draw(canvas);
         if let Some(since) = screens.fade {
             canvas.fill([0.0; 3], 1.0 - ((since - FADE).abs() / FADE).min(1.0));
+        }
+        if let Some(fps) = screens.fps {
+            let text = format!("FPS: {fps}");
+            let half = canvas.assets.text_width("chatFont", &text) / 4.0;
+            canvas.stick(2.0);
+            canvas.text("chatFont", &text, 1.0 + half, 315.0, 0.5, render::PLAIN);
+            canvas.stick(0.0);
         }
     }
 }
@@ -591,10 +811,14 @@ struct Screens<'a> {
     select: &'a Select,
     play: Option<&'a Play>,
     kit: Option<&'a Kit>,
+    panel: Option<&'a Panel>,
     popup: Option<&'a Popup>,
+    fps: Option<u32>,
     rewards: &'a Rewards,
     scene: Scene,
     fade: Option<f32>,
+    /// How much has been read, 0 to 1, while the pictures are read again.
+    loading: Option<f32>,
 }
 
 /// Opens a page in the player's own browser.
@@ -629,15 +853,139 @@ struct App {
     cursor: (f32, f32),
     keys: ModifiersState,
     error: Option<String>,
+    /// What the window was last told to be.
+    shown: Shown,
+    wayland: bool,
+    /// Time that Smooth Fix has left out so far.
+    owed: f32,
+}
+
+/// The ways the window can be on the screen.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Windowed,
+    /// The screen belongs to the game alone, where the system allows it.
+    Fullscreen,
+    Borderless,
+    /// Without a border too, but one pixel narrower than the screen, so the
+    /// system treats it like any other window. Measured in the original.
+    Fixed,
+}
+
+impl Mode {
+    fn wanted(options: &Options) -> Self {
+        let on = |option| options.on(option);
+        match (on(Opt::Fullscreen), on(Opt::Borderless), on(Opt::BorderlessFix)) {
+            (false, ..) => Self::Windowed,
+            (true, false, _) => Self::Fullscreen,
+            (true, true, false) => Self::Borderless,
+            (true, true, true) => Self::Fixed,
+        }
+    }
+
+    /// Wayland lets no window choose its place or take over the screen, so
+    /// all three fill the screen the same way there.
+    fn apply(self, window: &Window, wayland: bool) {
+        let monitor = window.current_monitor().or_else(|| window.primary_monitor());
+        if let (Self::Fixed, false, Some(monitor)) = (self, wayland, &monitor) {
+            let size = monitor.size();
+            window.set_fullscreen(None);
+            window.set_decorations(false);
+            window.set_outer_position(monitor.position());
+            _ = window.request_inner_size(PhysicalSize::new(size.width - 1, size.height));
+            return;
+        }
+        window.set_decorations(true);
+        let alone = monitor.filter(|_| self == Self::Fullscreen && !wayland).and_then(|monitor| {
+            let rate = monitor.refresh_rate_millihertz();
+            let modes = monitor.video_modes().filter(|m| m.size() == monitor.size());
+            modes.max_by_key(|m| (Some(m.refresh_rate_millihertz()) == rate, m.bit_depth()))
+        });
+        window.set_fullscreen(match alone {
+            _ if self == Self::Windowed => None,
+            Some(mode) => Some(Fullscreen::Exclusive(mode)),
+            None => Some(Fullscreen::Borderless(None)),
+        });
+    }
+}
+
+/// The settings the window follows.
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    mode: Mode,
+    vsync: bool,
+    size: (u32, u32),
+    cursor: bool,
+    locked: bool,
+}
+
+impl Shown {
+    fn wanted(game: &Game) -> Self {
+        let on = |option| game.profile.options.on(option);
+        let locked = game.playing() && on(Opt::LockCursor);
+        Self {
+            mode: Mode::wanted(&game.profile.options),
+            vsync: on(Opt::VSync),
+            size: game.profile.window,
+            cursor: !game.playing() || (on(Opt::ShowCursor) && !locked),
+            locked,
+        }
+    }
+
+    fn pace(self) -> wgpu::PresentMode {
+        if self.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync }
+    }
+}
+
+/// Rounds a time to whole steps, and tells how much was left out.
+fn whole_steps(time: f32, step: f32) -> (f32, f32) {
+    let whole = (time / step).round() * step;
+    (whole, time - whole)
 }
 
 impl App {
+    /// Changes whatever about the window no longer matches the settings.
+    fn follow_settings(&mut self) {
+        let (Some(view), new) = (&mut self.view, Shown::wanted(&self.game)) else { return };
+        let old = std::mem::replace(&mut self.shown, new);
+        if new == old {
+            return;
+        }
+        if new.mode != old.mode {
+            new.mode.apply(&view.window, self.wayland);
+        }
+        if new.mode == Mode::Windowed && (new.size, new.mode) != (old.size, old.mode) {
+            _ = view.window.request_inner_size(LogicalSize::new(new.size.0, new.size.1));
+        }
+        if new.vsync != old.vsync {
+            view.config.present_mode = new.pace();
+            view.surface.configure(&view.renderer.device, &view.config);
+        }
+        view.window.set_cursor_visible(new.cursor);
+        if new.locked != old.locked {
+            // Not every system can do both, or either.
+            let grab = if new.locked {
+                view.window
+                    .set_cursor_grab(CursorGrabMode::Confined)
+                    .or_else(|_| view.window.set_cursor_grab(CursorGrabMode::Locked))
+            } else {
+                view.window.set_cursor_grab(CursorGrabMode::None)
+            };
+            if let Err(e) = grab {
+                eprintln!("Couldn't hold the cursor: {e}");
+            }
+        }
+    }
+
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<View, String> {
         let attributes = Window::default_attributes()
             .with_title("Tangent")
-            .with_inner_size(LogicalSize::new(1280.0, 720.0));
+            .with_inner_size(LogicalSize::new(self.shown.size.0, self.shown.size.1));
         let window = event_loop.create_window(attributes).map_err(|e| e.to_string())?;
         let window = Arc::new(window);
+        if self.shown.mode != Mode::Windowed {
+            self.shown.mode.apply(&window, self.wayland);
+        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
             Box::new(event_loop.owned_display_handle()),
         ));
@@ -648,19 +996,43 @@ impl App {
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("The graphics card can't draw to this window.")?;
         config.format = renderer.format;
-        config.present_mode = wgpu::PresentMode::AutoVsync;
+        config.present_mode = self.shown.pace();
         surface.configure(&renderer.device, &config);
         self.game.resize(config.width as f32 / config.height as f32);
         self.last = Instant::now();
         Ok(View { window, surface, config, renderer })
     }
 
+    /// With Smooth Fix, time moves in whole pictures of the screen. What that
+    /// is off by is kept for later, so the music stays in step.
+    fn even_out(&mut self, dt: f32) -> f32 {
+        let on = |option| self.game.profile.options.on(option);
+        let monitor = self.view.as_ref().and_then(|v| v.window.current_monitor());
+        let rate = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(0);
+        if !on(Opt::SmoothFix) || !on(Opt::VSync) || rate == 0 {
+            self.owed = 0.0;
+            return dt;
+        }
+        let (even, owed) = whole_steps(dt + self.owed, 1000.0 / rate as f32);
+        self.owed = owed;
+        even
+    }
+
     fn redraw(&mut self) {
-        let Some(view) = &mut self.view else { return };
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
-        self.game.update(dt);
+        if self.game.loading.is_some() {
+            self.follow_settings();
+            if self.game.load_more() && let Some(view) = &mut self.view {
+                view.renderer.forget();
+            }
+        } else {
+            let dt = self.even_out(dt);
+            self.game.update(dt);
+            self.follow_settings();
+        }
+        let Some(view) = &mut self.view else { return };
 
         use wgpu::CurrentSurfaceTexture::*;
         let frame = match view.surface.get_current_texture() {
@@ -673,16 +1045,21 @@ impl App {
         };
         let target = frame.texture.create_view(&Default::default());
         let size = self.game.view();
-        let Game { assets, menu, select, play, kit, popup, rewards, scene, fade, .. } = &mut self.game;
+        let Game {
+            assets, menu, select, play, kit, panel, popup, rewards, scene, fade, profile, fps, loading, ..
+        } = &mut self.game;
         let screens = Screens {
             menu,
             select,
             play: play.as_ref(),
             kit: kit.as_ref(),
+            panel: panel.as_ref(),
             popup: popup.as_ref(),
+            fps: profile.options.on(Opt::ShowFps).then_some(*fps),
             rewards,
             scene: *scene,
             fade: fade.map(|f| f.1),
+            loading: loading.as_ref().map(|l| l.done as f32 / Loading::PARTS as f32),
         };
         view.renderer.draw(&target, assets, size, |canvas| {
             Game::draw(&screens, canvas)
@@ -729,18 +1106,27 @@ impl ApplicationHandler for App {
                 let (x, y) = self.cursor;
                 quit = self.game.click(state == ElementState::Pressed, x, y);
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let by = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * 30.0,
+                    MouseScrollDelta::PixelDelta(at) => at.y as f32 / 2.0,
+                };
+                if let (Some(panel), None) = (&mut self.game.panel, &self.game.popup) {
+                    panel.scroll(-by);
+                }
+            }
             WindowEvent::ModifiersChanged(keys) => self.keys = keys.state(),
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat || self.game.typing() =>
             {
                 let down = event.state == ElementState::Pressed;
-                match (event.physical_key, &self.view) {
-                    (PhysicalKey::Code(KeyCode::F11), Some(view)) if down => {
-                        let full = view.window.fullscreen().is_none();
-                        view.window
-                            .set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::F11) if down => {
+                        self.game.profile.options.flip(Opt::Fullscreen);
+                        self.game.with_panel(|panel, profile| panel.follow(profile));
+                        self.game.profile.save();
                     }
-                    (PhysicalKey::Code(key), _) => {
+                    PhysicalKey::Code(key) => {
                         let text = event.text.as_deref();
                         quit = self.game.key(key, text, self.keys.control_key(), down);
                     }
@@ -767,7 +1153,15 @@ impl ApplicationHandler for App {
         // that, so never draw much faster than the screen can show.
         let monitor = view.window.current_monitor();
         let rate = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(240_000);
-        let next = self.last + Duration::from_secs_f64(0.95 * 1000.0 / rate.max(1000) as f64);
+        let profile = &self.game.profile;
+        let time = if profile.options.on(Opt::UnlockFps) {
+            1.0 / profile.fps as f64
+        } else {
+            0.95 * 1000.0 / rate.max(1000) as f64
+        };
+        let size = view.window.current_monitor().map(|m| m.size()).filter(|s| s.width > 0);
+        self.game.screen = size.map(|s| (s.width, s.height));
+        let next = self.last + Duration::from_secs_f64(time);
         if Instant::now() >= next {
             view.window.request_redraw();
         } else {
@@ -795,7 +1189,7 @@ fn run() -> Result<(), String> {
         println!("background {:?}, ground {:?}", level.background, level.ground);
         return Ok(());
     }
-    let assets = load(dir)?;
+    let assets = Loading::new(dir, Profile::load().quality).all()?;
     if options.first().is_some_and(|o| o == "--shot") {
         return shot::take(assets, &options[1..]);
     }
@@ -805,14 +1199,21 @@ fn run() -> Result<(), String> {
     let mut game = Game::new(assets, seed, audio);
     game.menu_music();
     let mut app = App {
+        shown: Shown::wanted(&game),
         game,
         view: None,
         last: Instant::now(),
         cursor: (0.0, 0.0),
         keys: ModifiersState::empty(),
         error: None,
+        wayland: false,
+        owed: 0.0,
     };
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    {
+        app.wayland = winit::platform::wayland::EventLoopExtWayland::is_wayland(&event_loop);
+    }
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
     app.error.map_or(Ok(()), Err)
 }

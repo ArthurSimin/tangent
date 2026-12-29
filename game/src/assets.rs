@@ -15,10 +15,17 @@ const BIG_FONT_SHIFT: f32 = -1.86;
 
 pub type TextureId = usize;
 
+/// The names of the files' three qualities, from the smallest, and how many
+/// times larger than theirs the `-uhd` art is.
+const QUALITIES: [(&str, f32); 3] = [("", 4.0), ("-hd", 2.0), ("-uhd", 1.0)];
+
 /// A straight-alpha image waiting to be uploaded.
 pub struct Image {
     pub width: u32,
     pub height: u32,
+    /// How many pixels of the `-uhd` art one of its pixels stands for.
+    /// Everything else counts in those.
+    pub zoom: f32,
     pub rgba: Vec<u8>,
 }
 
@@ -65,6 +72,8 @@ const GAITS: [(&str, [(&str, f32); 4]); 2] = [
 
 pub struct Assets {
     dir: PathBuf,
+    /// The place in `QUALITIES` to load.
+    quality: usize,
     frames: HashMap<String, Frame>,
     fonts: HashMap<&'static str, Font>,
     /// How robots and spiders stand, and the steps of their gaits.
@@ -81,9 +90,10 @@ fn numbers(text: &str) -> Vec<f32> {
 }
 
 impl Assets {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, quality: usize) -> Self {
         Self {
             dir,
+            quality: quality.min(QUALITIES.len() - 1),
             frames: HashMap::new(),
             fonts: HashMap::new(),
             poses: Default::default(),
@@ -101,44 +111,49 @@ impl Assets {
         self.next_id = 1;
     }
 
-    fn load_png(&mut self, file: &str) -> Result<(TextureId, u32, u32), String> {
-        let path = self.dir.join(file);
+    /// The path of a file in the quality to load, without its ending, and its
+    /// zoom. A file missing there comes from the best quality.
+    fn find(&self, name: &str, ending: &str) -> (PathBuf, f32) {
+        let path = |(dash, zoom): (&str, f32)| (self.dir.join(format!("{name}{dash}.{ending}")), zoom);
+        let wanted = path(QUALITIES[self.quality]);
+        if wanted.0.is_file() { wanted } else { path(QUALITIES[2]) }
+    }
+
+    fn load_png(&mut self, path: PathBuf, zoom: f32) -> Result<(TextureId, u32, u32), String> {
         let img = image::open(&path)
             .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?
             .into_rgba8();
         let (width, height) = img.dimensions();
-        self.pending.push(Image { width, height, rgba: img.into_raw() });
+        self.pending.push(Image { width, height, zoom, rgba: img.into_raw() });
         self.next_id += 1;
         Ok((self.next_id - 1, width, height))
     }
 
     /// Loads a single-image texture as a sprite with the same name.
     pub fn load_image(&mut self, name: &str) -> Result<(), String> {
-        self.load_single(name, "uhd")
+        let (path, zoom) = self.find(name, "png");
+        self.load_single(name, path, zoom)
     }
 
     /// For the few images that only come in medium quality. Their natural size
     /// comes out halved, so draw them with `stretch`.
     pub fn load_image_hd(&mut self, name: &str) -> Result<(), String> {
-        self.load_single(name, "hd")
+        self.load_single(name, self.dir.join(format!("{name}-hd.png")), 1.0)
     }
 
     /// For images that only come in the smallest quality.
     pub fn load_image_low(&mut self, name: &str) -> Result<(), String> {
-        self.load_single(name, "")
+        self.load_single(name, self.dir.join(format!("{name}.png")), 1.0)
     }
 
-    fn load_single(&mut self, name: &str, quality: &str) -> Result<(), String> {
-        let (texture, w, h) = {
-            let dash = if quality.is_empty() { "" } else { "-" };
-            self.load_png(&format!("{name}{dash}{quality}.png"))?
-        };
+    fn load_single(&mut self, name: &str, path: PathBuf, zoom: f32) -> Result<(), String> {
+        let (texture, w, h) = self.load_png(path, zoom)?;
         let frame = Frame {
             texture,
             x: 0.0,
             y: 0.0,
-            w: w as f32,
-            h: h as f32,
+            w: w as f32 * zoom,
+            h: h as f32 * zoom,
             rotated: false,
             offset: (0.0, 0.0),
         };
@@ -147,14 +162,15 @@ impl Assets {
     }
 
     pub fn load_sheet(&mut self, name: &str) -> Result<(), String> {
-        let path = self.dir.join(format!("{name}-uhd.plist"));
+        let (path, zoom) = self.find(name, "plist");
         let bad = |why: &str| format!("Couldn't read {}: {why}", path.display());
         let value = plist::Value::from_file(&path).map_err(|e| bad(&e.to_string()))?;
         let frames = value
             .as_dictionary()
             .and_then(|d| d.get("frames")?.as_dictionary())
             .ok_or_else(|| bad("no frames"))?;
-        let (texture, ..) = self.load_png(&format!("{name}-uhd.png"))?;
+        let (texture, ..) = self.load_png(path.with_extension("png"), zoom)?;
+        let numbers = |text: &str| -> Vec<f32> { numbers(text).iter().map(|n| n * zoom).collect() };
         for (frame_name, entry) in frames {
             let parsed = (|| {
                 let entry = entry.as_dictionary()?;
@@ -172,11 +188,11 @@ impl Assets {
     }
 
     pub fn load_font(&mut self, name: &'static str) -> Result<(), String> {
-        let path = self.dir.join(format!("{name}-uhd.fnt"));
+        let (path, zoom) = self.find(name, "fnt");
         let text = fs::read_to_string(&path)
             .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-        let (texture, ..) = self.load_png(&format!("{name}-uhd.png"))?;
-        let mut font = parse_font(&text, texture);
+        let (texture, ..) = self.load_png(path.with_extension("png"), zoom)?;
+        let mut font = parse_font(&text, texture, zoom);
         if matches!(name, "bigFont" | "goldFont") {
             font.shift = BIG_FONT_SHIFT;
         }
@@ -264,7 +280,7 @@ impl Assets {
     }
 }
 
-fn parse_font(text: &str, texture: TextureId) -> Font {
+fn parse_font(text: &str, texture: TextureId, zoom: f32) -> Font {
     let mut font = Font {
         texture,
         line_height: 0.0,
@@ -280,6 +296,7 @@ fn parse_font(text: &str, texture: TextureId) -> Font {
             .collect();
         let get = |k| fields.get(k).copied().unwrap_or(0.0);
         let char_of = |k| char::from_u32(get(k) as u32);
+        let get = |k| get(k) * zoom;
         match line.split_whitespace().next() {
             Some("common") => font.line_height = get("lineHeight"),
             Some("char") => {
@@ -319,12 +336,12 @@ mod tests {
 
     #[test]
     fn lays_out_kerned_text_centred() {
-        let mut assets = Assets::new(PathBuf::new());
+        let mut assets = Assets::new(PathBuf::new(), 2);
         let source = "common lineHeight=40 base=30\n\
             char id=65 x=0 y=0 width=20 height=40 xoffset=0 yoffset=0 xadvance=24\n\
             char id=66 x=0 y=0 width=20 height=40 xoffset=0 yoffset=0 xadvance=24\n\
             kerning first=65 second=66 amount=-8\n";
-        assets.fonts.insert("f", parse_font(source, 0));
+        assets.fonts.insert("f", parse_font(source, 0, 1.0));
         let (glyphs, width) = assets.layout("f", "AB");
         assert_eq!(width, 10.0);
         assert_eq!((glyphs[0].1, glyphs[0].2), (-2.5, 0.0));

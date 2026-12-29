@@ -11,6 +11,8 @@ const APP_ID: &str = "322170";
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
     pub path: PathBuf,
+    /// Where the game keeps its pictures and music.
+    pub resources: PathBuf,
     pub steam_build: Option<String>,
     pub has_geode: bool,
 }
@@ -53,6 +55,7 @@ impl Install {
         Ok(Self {
             steam_build: steam_build(&path),
             has_geode: path.join("geode").is_dir(),
+            resources,
             path,
         })
     }

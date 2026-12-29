@@ -17,76 +17,80 @@ impl Song {
         let source = decode(resources, file)?;
         let (channels, rate) = (source.channels(), source.sample_rate());
         let samples: Vec<f32> = source.collect();
-        let beat = beats(&loudness(&samples, rate as usize, channels as usize));
+        let beat = beats(&peaks(&samples, rate as usize, channels as usize));
         Ok(Self { channels, rate, samples: samples.into(), beat })
     }
 
     pub fn beat(&self, time: f32) -> f32 {
-        self.beat.get((time * 60.0) as usize).copied().unwrap_or(0.1)
+        self.beat.get((time * 60.0) as usize).copied().unwrap_or(0.07)
     }
 }
 
-/// How loud the music is, sixty times a second; 1 is as loud as it gets.
-fn loudness(samples: &[f32], rate: usize, channels: usize) -> Vec<f32> {
+/// The highest peak of the music just after each moment, sixty times a second.
+fn peaks(samples: &[f32], rate: usize, channels: usize) -> Vec<f32> {
     /// Seconds of music that count toward each value.
-    const WINDOW: f32 = 0.021;
+    const WINDOW: f32 = 0.0116;
     let window = ((rate as f32 * WINDOW) as usize * channels).max(1);
     let frames = samples.len() / channels.max(1) * 60 / rate.max(1);
-    let mut loud: Vec<f32> = (0..frames)
+    (0..frames)
         .map(|i| {
             let start = i * rate / 60 * channels;
             let part = &samples[start..(start + window).min(samples.len())];
-            (part.iter().map(|s| s * s).sum::<f32>() / part.len().max(1) as f32).sqrt()
-        })
-        .collect();
-    let mut sorted = loud.clone();
-    sorted.sort_unstable_by(f32::total_cmp);
-    let top = sorted.get(frames * 99 / 100).copied().unwrap_or(1.0).max(0.001);
-    loud.iter_mut().for_each(|l| *l = (*l / top).min(1.0));
-    loud
-}
-
-/// Ring sizes: they jump when the music suddenly gets louder, then shrink.
-fn beats(loud: &[f32]) -> Vec<f32> {
-    /// Ring size lost per value, and the fewest values between two jumps.
-    const SHRINK: f32 = 0.054;
-    const REST: u32 = 19;
-    let (mut size, mut usual, mut since) = (0.1f32, 0.0f32, REST);
-    loud.iter()
-        .map(|&now| {
-            size = (size - SHRINK).max(0.1);
-            since += 1;
-            if since > REST && now > usual * 1.1 && now > 0.3 {
-                size = size.max(now);
-                usual = now;
-                since = 0;
-            } else {
-                usual = usual * 0.4 + now * 0.6;
-            }
-            size
+            part.iter().fold(0.0, |most, s| s.abs().max(most))
         })
         .collect()
+}
+
+/// Ring sizes: every beat makes them swell to the same size, however loud it
+/// is, and then they shrink. Fitted to recordings of Jumper and Time Machine;
+/// the original's highest jumps, in loud parts, are left out.
+fn beats(peaks: &[f32]) -> Vec<f32> {
+    const SMALL: f32 = 0.07;
+    const LARGE: f32 = 0.7;
+    const SWELL: f32 = 0.217;
+    const SHRINK: f32 = 0.051;
+    /// Values the rings lag behind: they follow what is heard, not what is read.
+    const LATE: usize = 5;
+    let (mut size, mut usual, mut average, mut since, mut growing) = (SMALL, 0.0f32, 0.0f32, 99, false);
+    let sizes = peaks.iter().map(|&now| {
+        since += 1;
+        average += (now - average) * 0.003;
+        // The fewest values between two beats; more while it's loud.
+        let rest = if average > 0.62 { 20 } else { 13 };
+        if since > rest && now > usual * 1.14 + 0.017 && now > 0.245 {
+            (usual, since, growing) = (now, 0, true);
+        } else {
+            usual = usual * 0.6 + now * 0.4;
+        }
+        size = if growing { (size + SWELL).min(LARGE) } else { (size - SHRINK).max(SMALL) };
+        growing &= size < LARGE;
+        size
+    });
+    std::iter::repeat_n(SMALL, LATE).chain(sizes).collect()
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn rings_jump_on_a_beat_and_shrink() {
-        let mut loud = [0.0; 31];
-        loud[0] = 0.8;
-        let beat = super::beats(&loud);
-        assert_eq!(beat[0], 0.8);
-        assert!(beat[5] < 0.8 && beat[5] > beat[10]);
-        assert_eq!(beat[30], 0.1);
+    fn rings_swell_the_same_for_every_beat() {
+        for loud in [0.4, 0.9] {
+            let mut peaks = [0.0; 41];
+            peaks[0] = loud;
+            let beat = super::beats(&peaks);
+            let most = beat.iter().copied().fold(0.0, f32::max);
+            assert_eq!(most, 0.7);
+            assert!(beat[12] < 0.7 && beat[12] > beat[16]);
+            assert_eq!(beat[40], 0.07);
+        }
     }
 
     #[test]
-    fn loudness_follows_the_samples() {
+    fn peaks_follow_the_samples() {
         let mut samples = vec![0.0f32; 48_000];
-        samples[24_000..].fill(0.5);
-        let loud = super::loudness(&samples, 48_000, 1);
-        assert_eq!(loud.len(), 60);
-        assert!(loud[10] == 0.0 && loud[40] == 1.0);
+        samples[24_000..].fill(-0.5);
+        let peaks = super::peaks(&samples, 48_000, 1);
+        assert_eq!(peaks.len(), 60);
+        assert!(peaks[10] == 0.0 && peaks[40] == 0.5);
     }
 }
 

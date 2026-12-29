@@ -14,16 +14,24 @@ use crate::{
     rewards::{Stats, earned, load_results},
     runner::Random,
     scenery::{self, Pose},
-    ui::{Action, Button, Buttons, bounce_out, elastic_out, ground, mix, rgb},
+    settings::{Opt, Options},
+    ui::{
+        Action, Button, Buttons, bounce_out, draw_board_back, draw_board_front, draw_chains,
+        elastic_out, ground, mix, rgb,
+    },
 };
 
 /// The levels that can be played, with their songs. Their files are numbered
 /// from 1 in the same order.
-pub const LEVELS: [(&str, &str); 4] = [
+pub const LEVELS: [(&str, &str); 8] = [
     ("Stereo Madness", "StereoMadness.mp3"),
     ("Back On Track", "BackOnTrack.mp3"),
     ("Polargeist", "Polargeist.mp3"),
     ("Dry Out", "DryOut.mp3"),
+    ("Base After Base", "BaseAfterBase.mp3"),
+    ("Cant Let Go", "CantLetGo.mp3"),
+    ("Jumper", "Jumper.mp3"),
+    ("Time Machine", "TimeMachine.mp3"),
 ];
 const PRACTICE_SONG: &str = "StayInsideMe.mp3";
 
@@ -53,6 +61,9 @@ const SHIP_ROOM: f32 = 300.0;
 /// this far before the wall.
 const WALL_AFTER: f32 = 340.0;
 const EXIT_BEFORE: f32 = 304.0;
+/// Where the percentage would reach 100, before the wall. The level is over
+/// a little earlier.
+const FULL_BEFORE: f32 = 19.0;
 const EXIT_TIME: f32 = 1.11;
 /// Seconds after the exit until the title, and until the results drop in.
 const TITLE_AT: f32 = 1.84;
@@ -71,6 +82,7 @@ const QUICK_PAUSE: f32 = 0.3;
 const QUICK_PAUSES: u32 = 3;
 /// Pause after dying, and the longer one that shows a new best.
 const RETRY: f32 = 1.0;
+const FAST_RETRY: f32 = 0.5;
 const RETRY_BEST: f32 = 1.45;
 /// The cube blinks for this long after coming back.
 const BLINK: f32 = 0.05;
@@ -93,11 +105,17 @@ const COIN_TIME: f32 = 0.75;
 const STREAKS: usize = 26;
 const STREAK_TIME: f32 = 0.36;
 const STREAK_LENGTH: f32 = 130.0;
+/// Everything changes sides this fast at a mirror portal. Measured from the
+/// distance between objects in every frame: nearly one speed all the way.
+const MIRROR_TIME: f32 = 0.4;
+const MIRROR_EASE: f32 = 1.1;
 /// Coin and portal effects show this long after the touch.
 const EFFECT_DELAY: f32 = 0.03;
 
 const YELLOW: [f32; 3] = rgb(255, 255, 0);
 const CYAN: [f32; 3] = rgb(0, 255, 255);
+const PINK: [f32; 3] = rgb(255, 0, 255);
+const ORANGE: [f32; 3] = rgb(255, 150, 0);
 const BLUE: [f32; 3] = rgb(0, 150, 255);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -105,6 +123,8 @@ enum Entry {
     Fade,
     Rise,
     Grow,
+    Fall,
+    Slide,
 }
 
 #[derive(Clone, Copy)]
@@ -342,6 +362,12 @@ pub struct Play {
     label: f32,
     jumps: u32,
     taken: Vec<(usize, f32)>,
+    /// How much of the way to the mirrored view has passed, 0 to 1.
+    mirror: f32,
+    /// How far the background and floor have moved, which turn around when
+    /// mirrored, and where the camera was then.
+    scroll: f32,
+    scrolled_at: f32,
     /// Coins from earlier runs, which are drawn as outlines.
     had: [bool; 3],
     /// Seconds played since the last pause, and how many pauses in this
@@ -401,7 +427,11 @@ impl Play {
                 13 => ("portalEffect02", rgb(255, 0, 255), -5.0),
                 35 => ("bumpEffect", YELLOW, 0.0),
                 36 => ("ringEffect", YELLOW, 0.0),
+                45 => ("portalEffect02", ORANGE, -5.0),
+                46 => ("portalEffect01", CYAN, -5.0),
                 67 => ("bumpEffect", CYAN, 0.0),
+                140 => ("bumpEffect", PINK, 0.0),
+                141 => ("ringEffect", PINK, 0.0),
                 142 => ("coinEffect", rgb(255, 200, 0), 0.0),
                 _ => continue,
             };
@@ -453,6 +483,9 @@ impl Play {
             label: 0.0,
             jumps: 0,
             taken: Vec::new(),
+            mirror: 0.0,
+            scroll: 0.0,
+            scrolled_at: 0.0,
             had: [false; 3],
             resumed: QUICK_PAUSE,
             quick_pauses: 0,
@@ -480,12 +513,47 @@ impl Play {
             level,
         };
         this.restart(None);
+        this.scroll = this.camera.x;
         Ok(this)
     }
 
     /// The exit wall's position.
     fn wall(&self) -> f32 {
         self.level.objects.last().map_or(0.0, |o| o.x) + WALL_AFTER
+    }
+
+    fn on(&self, option: Opt) -> bool {
+        self.profile.options.on(option)
+    }
+
+    /// The death effect to show. Practice keeps to the plain one unless asked.
+    fn death(&self) -> u32 {
+        if self.practice && !self.on(Opt::PracticeDeathEffect) { 1 } else { self.profile.death }
+    }
+
+    pub fn set_options(&mut self, options: Options) {
+        let boxes = self.on(Opt::ShowBoxes);
+        self.profile.options = options;
+        if boxes != self.on(Opt::ShowBoxes) {
+            self.show_boxes = self.practice && !boxes;
+        }
+    }
+
+    /// Without the option to retry by itself, a board shows how it went:
+    /// seconds since it began to drop in.
+    fn over(&self) -> Option<f32> {
+        match self.phase {
+            Phase::Dead(since, best) if !self.practice && !self.on(Opt::AutoRetry) => {
+                Some(since - self.wait(best)).filter(|t| *t >= 0.0)
+            }
+            _ => None,
+        }
+    }
+
+    /// How long to stay after dying.
+    fn wait(&self, best: bool) -> f32 {
+        let usual = if best { RETRY_BEST } else { RETRY };
+        if self.on(Opt::FasterReset) { usual - RETRY + FAST_RETRY } else { usual }
     }
 
     fn restart(&mut self, audio: Option<&mut Audio>) {
@@ -540,6 +608,9 @@ impl Play {
             self.effects.glitter.run(self.player.ship);
             self.label = self.camera.x + self.width / 2.0;
         }
+        self.mirror = f32::from(self.player.mirrored);
+        // The background and ground carry on from where the last attempt left them.
+        self.scrolled_at = self.camera.x;
         self.since_start = 0.0;
         if !entrance {
             for i in 0..3 {
@@ -581,6 +652,12 @@ impl Play {
         if self.menu.is_some() {
             self.open_menu();
         }
+        if self.over().is_some() {
+            self.buttons.list = vec![
+                Button::new("GJ_replayBtn_001", mid - 100.0, 38.5 + lift, 1.0, Action::Retry),
+                Button::new("GJ_menuBtn_001", mid + 100.0, 38.5 + lift, 1.0, Action::OpenLevels),
+            ];
+        }
         if matches!(self.phase, Phase::Done(t) if t >= RESULTS_AT) {
             let corner = (self.width - 17.0, self.height - 15.2);
             let hide = Button::new("hideBtn_001", corner.0, corner.1, 1.0, Action::Peek);
@@ -600,7 +677,7 @@ impl Play {
     }
 
     pub fn set_paused(&mut self, paused: bool, audio: Option<&mut Audio>) {
-        if matches!(self.phase, Phase::Done(_)) {
+        if matches!(self.phase, Phase::Done(_)) || self.over().is_some() {
             return;
         }
         if paused {
@@ -640,7 +717,7 @@ impl Play {
 
     /// Whether clicks go to buttons instead of the player.
     pub fn in_menu(&self) -> bool {
-        self.paused() || matches!(self.phase, Phase::Done(_))
+        self.paused() || self.over().is_some() || matches!(self.phase, Phase::Done(_))
     }
 
     pub fn peek(&mut self) {
@@ -707,7 +784,7 @@ impl Play {
     /// Switches practice mode on or off, starting over either way.
     pub fn toggle_practice(&mut self, assets: &Assets, mut audio: Option<&mut Audio>) {
         self.practice = !self.practice;
-        self.show_boxes = false;
+        self.show_boxes = self.practice && self.on(Opt::ShowBoxes);
         if self.practice && audio.is_some() && self.practice_song.is_none() {
             self.practice_song =
                 Song::load(assets.dir(), PRACTICE_SONG).map_err(|e| eprintln!("{e}")).ok();
@@ -778,8 +855,13 @@ impl Play {
             }
             Phase::Dead(since, best) => {
                 *since += dt;
-                if *since >= if *best { RETRY_BEST } else { RETRY } {
-                    self.restart(audio.as_deref_mut());
+                let (now, best) = (*since, *best);
+                if now >= self.wait(best) {
+                    match self.over() {
+                        None => self.restart(audio.as_deref_mut()),
+                        Some(_) if self.buttons.list.is_empty() => self.lay_out(),
+                        Some(_) => {}
+                    }
                 }
             }
             Phase::Leaving(since) => {
@@ -827,6 +909,8 @@ impl Play {
                 (30, Some((color, time))) => self.ground.start(color, time),
                 (22, _) => self.entry = Entry::Fade,
                 (23, _) => self.entry = Entry::Rise,
+                (24, _) => self.entry = Entry::Fall,
+                (26, _) => self.entry = Entry::Slide,
                 (27, _) => self.entry = Entry::Grow,
                 (32, _) => self.ghosting = true,
                 (33, _) => self.ghosting = false,
@@ -890,16 +974,19 @@ impl Play {
                     self.streaking = true;
                     let b = self.course.boxes[i];
                     let wave = || Wave { x: b.x as f32, y: b.y as f32, ..Wave::default() };
+                    let color = if matches!(b.id, 140 | 141) { PINK } else { YELLOW };
                     self.waves.push(match b.id {
-                        36 => {
+                        36 | 141 => {
                             self.lit.push((i, 0.0));
                             Wave {
-                                from: 35.0, time: 0.4, flow: Flow::Gathering, color: YELLOW,
+                                from: 35.0, time: 0.4, flow: Flow::Gathering, color,
                                 behind: true, ..wave()
                             }
                         }
-                        67 => Wave { from: 14.0, to: 45.0, time: 0.3, opacity: 0.6, color: CYAN, behind: true, ..wave() },
-                        _ => Wave { from: 14.0, to: 45.0, time: 0.3, opacity: 0.6, color: YELLOW, behind: true, ..wave() },
+                        id => Wave {
+                            from: 14.0, to: 45.0, time: 0.3, opacity: 0.6,
+                            color: if id == 67 { CYAN } else { color }, behind: true, ..wave()
+                        },
                     });
                     if b.id == 67 {
                         self.rush();
@@ -911,10 +998,19 @@ impl Play {
                     let b = self.course.boxes[i];
                     self.waves.push(Wave {
                         x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
-                        color: if b.id == 10 { BLUE } else { YELLOW }, opacity: 0.6,
-                        behind: true, age: -EFFECT_DELAY, ..Wave::default()
+                        color: if b.id == 10 { BLUE } else { YELLOW },
+                        behind: true, ..Wave::default()
                     });
                     self.rush();
+                }
+                Event::Mirrored(i) => {
+                    self.lit.push((i, 0.0));
+                    let b = self.course.boxes[i];
+                    self.waves.push(Wave {
+                        x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
+                        color: if b.id == 45 { ORANGE } else { CYAN },
+                        behind: true, ..Wave::default()
+                    });
                 }
                 Event::Triggered(i) => {
                     let (b, objects) = (self.course.boxes[i], &self.level.objects);
@@ -937,6 +1033,9 @@ impl Play {
 
     /// Lines of light in the direction gravity now pulls.
     fn rush(&mut self) {
+        if self.on(Opt::NoGravityEffect) {
+            return;
+        }
         let up = self.player.flipped;
         let mut unit = || self.random.unit();
         let lines = (0..STREAKS)
@@ -947,8 +1046,42 @@ impl Play {
     }
 
     pub fn percent(&self) -> u32 {
-        let end = self.wall() - EXIT_BEFORE;
-        ((self.player.x as f32 / end * 100.0) as u32).min(99)
+        (self.done() * 100.0) as u32
+    }
+
+    /// The share of the level that has passed.
+    fn done(&self) -> f32 {
+        if matches!(self.phase, Phase::Done(_)) {
+            return 1.0;
+        }
+        (self.player.x as f32 / (self.wall() - FULL_BEFORE)).clamp(0.0, 0.9999)
+    }
+
+    /// How far the run is, at the top of the screen.
+    fn draw_progress(&self, canvas: &mut Canvas) {
+        const Y: f32 = 312.2;
+        // Half the length of the part that fills up.
+        const HALF_BAR: f32 = 101.3;
+        let mid = canvas.width / 2.0;
+        canvas.stick(2.0);
+        let bar = self.on(Opt::ProgressBar);
+        if bar {
+            let look = Look::tinted(self.palette.primary);
+            canvas.tile("sliderBar2", mid - HALF_BAR, Y - 2.6, HALF_BAR * 2.0 * self.done(), 5.2, look);
+            canvas.sprite("slidergroove_02", mid, Y, PLAIN);
+        }
+        if self.on(Opt::Percentage) {
+            let share = self.done() * 100.0;
+            let text = if self.on(Opt::Decimals) && share < 100.0 {
+                format!("{share:.2}%")
+            } else {
+                format!("{}%", share as u32)
+            };
+            let half = canvas.assets.text_width(FONT, &text) * 0.25;
+            let x = if bar { mid + 111.7 + half } else { mid };
+            canvas.text(FONT, &text, x, Y, 0.5, PLAIN);
+        }
+        canvas.stick(0.0);
     }
 
     fn die(&mut self, assets: &Assets, audio: Option<&mut Audio>) {
@@ -970,7 +1103,7 @@ impl Play {
         if self.profile.explode {
             self.shatter(assets);
         }
-        if self.profile.death == 1 {
+        if self.death() == 1 {
             self.waves.push(Wave {
                 x: self.player.x as f32, y: self.player.y as f32, from: 10.0, to: 70.0, time: 0.5,
                 opacity: 0.6, color: self.palette.primary, ..Wave::default()
@@ -1152,6 +1285,10 @@ impl Play {
     /// Everything that only matters for looks.
     fn animate(&mut self, dt: f32) {
         self.since_start += dt;
+        let turn = if self.player.mirrored { dt } else { -dt } / MIRROR_TIME;
+        self.mirror = (self.mirror + turn).clamp(0.0, 1.0);
+        self.scroll += (self.camera.x - self.scrolled_at) * (1.0 - 2.0 * mirrored(self.mirror));
+        self.scrolled_at = self.camera.x;
         self.pulse = self.song.as_ref().map_or(0.5, |s| s.beat(self.time));
         for (_, age) in &mut self.taken {
             *age += dt;
@@ -1263,7 +1400,7 @@ impl Play {
         let (cx, cy) = (self.camera.x, self.camera.y);
         // Level coordinates to screen.
         let (ox, oy) = (-cx, FLOOR - cy);
-        let start = -(cx * PARALLAX).rem_euclid(BACKGROUND_SIZE);
+        let start = -(self.scroll * PARALLAX).rem_euclid(BACKGROUND_SIZE);
         let mut x = start;
         while x < canvas.width {
             canvas.stretch(
@@ -1273,10 +1410,7 @@ impl Play {
             x += BACKGROUND_SIZE;
         }
 
-        for wave in self.waves.iter().filter(|w| w.behind) {
-            wave.draw(canvas, ox, oy);
-        }
-        self.effects.coin.draw(canvas, ox, oy, true);
+        canvas.mirror = mirrored(self.mirror);
         let first = self.level.objects.partition_point(|o| o.x < cx - 70.0);
         let last = self.level.objects.partition_point(|o| o.x < cx + canvas.width + 70.0);
         let mut order: Vec<(i32, usize)> = (first..last)
@@ -1284,7 +1418,16 @@ impl Play {
             .collect();
         order.sort_unstable();
         let split = order.partition_point(|(layer, _)| *layer < scenery::FRONT);
-        for &(layer, i) in &order[..split] {
+        // The light of a portal shines on its back half.
+        let backs = order.partition_point(|(layer, _)| *layer <= scenery::PORTAL_BACK);
+        for &(layer, i) in &order[..backs] {
+            self.draw_object(canvas, layer, i, ox, oy);
+        }
+        for wave in self.waves.iter().filter(|w| w.behind) {
+            wave.draw(canvas, ox, oy);
+        }
+        self.effects.coin.draw(canvas, ox, oy, true);
+        for &(layer, i) in &order[backs..split] {
             self.draw_object(canvas, layer, i, ox, oy);
         }
         for (.., emitter) in &self.effects.objects {
@@ -1301,7 +1444,9 @@ impl Play {
             e.draw(canvas, ox, oy, true);
         }
         self.draw_trail(canvas, ox, oy);
+        canvas.anchor = Some(self.pose().0 + ox);
         self.draw_player(canvas, ox, oy);
+        canvas.anchor = None;
         for &(index, age) in &self.taken {
             self.draw_taken(canvas, index, age, ox, oy);
         }
@@ -1315,8 +1460,8 @@ impl Play {
         }
         self.draw_shards(canvas, ox, oy);
         if let Phase::Dead(since, _) = self.phase
-            && self.profile.death > 1
-            && let Some(name) = death_frame(canvas.assets, self.profile.death, since)
+            && self.death() > 1
+            && let Some(name) = death_frame(canvas.assets, self.death(), since)
         {
             let at = (self.player.x as f32 + ox, self.player.y as f32 + oy);
             canvas.sprite(&name, at.0, at.1, Look { additive: true, ..PLAIN });
@@ -1326,23 +1471,30 @@ impl Play {
         }
 
         let floor = if self.camera.pinned { (self.height - SHIP_ROOM) / 2.0 } else { oy };
-        ground(canvas, floor, cx, self.ground.now, false);
+        let label_x = canvas.across(self.label + ox);
+        canvas.mirror = 0.0;
+        ground(canvas, floor, self.scroll, self.ground.now, false);
         if self.ceiling > 0.0 {
             let hidden = (1.0 - self.ceiling).powi(2) * 60.0;
-            ground(canvas, floor + SHIP_ROOM + hidden, cx, self.ground.now, true);
+            ground(canvas, floor + SHIP_ROOM + hidden, self.scroll, self.ground.now, true);
         }
         let label = format!("Attempt {}", self.attempt);
-        canvas.text(FONT, &label, self.label + ox, self.height / 2.0 + 82.5 - cy, 1.0, PLAIN);
+        let hide = if self.practice { Opt::HidePracticeAttempts } else { Opt::HideAttempts };
+        let label = if self.on(hide) { String::new() } else { label };
+        canvas.text(FONT, &label, label_x, self.height / 2.0 + 82.5 - cy, 1.0, PLAIN);
         for finish in &self.effects.finish {
             finish.draw(canvas, ox, oy, true);
         }
         self.draw_streaks(canvas);
-        if self.show_boxes {
+        if self.show_boxes || (self.on(Opt::DeathBoxes) && matches!(self.phase, Phase::Dead(..))) {
+            canvas.mirror = mirrored(self.mirror);
             self.draw_boxes(canvas, ox, oy);
+            canvas.mirror = 0.0;
         }
-        if self.practice {
+        if self.practice && !self.on(Opt::HidePracticeButtons) {
             self.draw_practice(canvas);
         }
+        self.draw_progress(canvas);
         self.draw_messages(canvas);
     }
 
@@ -1381,28 +1533,40 @@ impl Play {
 
     fn draw_object(&self, canvas: &mut Canvas, layer: i32, index: usize, ox: f32, oy: f32) {
         let o = &self.level.objects[index];
-        let (x, mut y) = (o.x + ox, o.y + oy);
+        let (mut x, mut y) = (o.x + ox, o.y + oy);
         let seen = (x.min(canvas.width - x) / EDGE).clamp(0.0, 1.0);
         let opacity = seen;
         let mut scale = 1.0;
+        // What belongs above or below the screen stays hidden, even where the
+        // entry effect would move it into view.
+        let half = scenery::height(canvas.assets, o.id) / 2.0;
+        if y - half > canvas.height || y + half < 0.0 {
+            return;
+        }
         match self.entry {
             Entry::Fade => {}
             Entry::Rise => y -= (1.0 - seen) * 100.0,
             Entry::Grow => scale = seen,
+            Entry::Fall => y += (1.0 - seen) * 100.0,
+            Entry::Slide => x += (1.0 - seen) * 100.0,
         }
         if o.id == 142 && self.taken.iter().any(|(i, _)| self.is_box(*i, o)) {
             return;
         }
         let flash = self.lit.iter().find(|(i, _)| self.is_box(*i, o)).map_or(0.0, |(_, age)| {
-            (age / 0.07).min((0.45 - age) / 0.35).clamp(0.0, 1.0)
+            (age / 0.05).min((0.35 - age) / 0.25).clamp(0.0, 1.0)
         });
+        let still = matches!(o.id, 36 | 141) && self.on(Opt::NoOrbScale);
         let pose = Pose {
-            x, y, scale, opacity, pulse: self.pulse, ring: self.ring, time: self.time, flash,
+            x, y, scale, opacity, ring: self.ring, time: self.time, flash,
+            pulse: if still { 1.0 } else { self.pulse },
             palette: self.palette,
             had: o.id == 142
                 && (0..self.course.boxes.len()).any(|i| self.is_box(i, o) && self.had_coin(i)),
         };
+        canvas.anchor = Some(x);
         scenery::draw(canvas, o, layer, &pose);
+        canvas.anchor = None;
     }
 
     fn draw_streaks(&self, canvas: &mut Canvas) {
@@ -1456,6 +1620,9 @@ impl Play {
             frame(x, b.y as f32 + oy, b.half_w as f32, b.half_h as f32, color);
         }
         let (x, y) = (self.player.x as f32 + ox, self.player.y as f32 + oy);
+        if self.practice && self.on(Opt::NoPlayerBox) {
+            return;
+        }
         frame(x, y, HALF as f32, HALF as f32, rgb(255, 0, 0));
         frame(x, y, 4.5, 4.5, rgb(0, 60, 255));
     }
@@ -1482,6 +1649,9 @@ impl Play {
             } else {
                 canvas.sprite(&icon, x + ox, y + oy, Look { scale: (1.0, 1.0), ..look });
             }
+        }
+        if self.on(Opt::NoPlayerTrail) {
+            return;
         }
         // The rainbow and the flames have colours of their own.
         let color =
@@ -1571,7 +1741,9 @@ impl Play {
 
     fn draw_wall(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
         let wall = self.wall() + ox;
+        // The sparks fly ahead of the wall, so they show before it does.
         if wall > canvas.width + 60.0 {
+            self.effects.exit.draw(canvas, ox, oy, true);
             return;
         }
         // Light along the wall, fading over a short way.
@@ -1612,13 +1784,14 @@ impl Play {
     fn draw_messages(&self, canvas: &mut Canvas) {
         let mid = canvas.width / 2.0;
         match self.phase {
-            Phase::Dead(since, true) => {
+            Phase::Dead(since, true) if self.over().is_none() => {
                 let size = elastic_out((since - 0.03) / 0.4, 0.6);
                 let middle = self.height / 2.0;
                 canvas.sprite("GJ_newBest_001", mid, middle + 49.5 * size, Look::scaled(size));
                 let text = format!("{}%", self.progress.best);
                 canvas.text(FONT, &text, mid, middle - 3.7 * size, 0.8 * size, PLAIN);
             }
+            Phase::Dead(..) if self.over().is_some() => self.draw_over(canvas),
             Phase::Done(since) => {
                 let fall = ((since - RESULTS_AT) / RESULTS_DROP).clamp(0.0, 1.0);
                 let left = 1.0 - ((since - RESULTS_AT) / TITLE_LEAVES).max(0.0).powf(2.2);
@@ -1643,6 +1816,33 @@ impl Play {
         }
     }
 
+    /// The board after dying, when it doesn't start over by itself.
+    fn draw_over(&self, canvas: &mut Canvas) {
+        let fall = (self.over().unwrap_or(0.0) / RESULTS_DROP).min(1.0);
+        let mid = canvas.width / 2.0;
+        canvas.fill([0.0; 3], 0.4 * fall);
+        let lift = (self.height - HEIGHT) / 2.0;
+        let up = (1.0 - bounce_out(fall)) * self.height + lift;
+        draw_board_back(canvas, up, 290.0, 35.0, 0.65);
+        draw_board_front(canvas, up, 290.0, 35.0);
+        let name = LEVELS[self.number as usize - 1].0;
+        canvas.text(FONT, name, mid, 228.7 + up, 1.0, PLAIN);
+        canvas.text(FONT, &format!("Attempt {}", self.attempt), mid, 197.8 + up, 0.5, PLAIN);
+        let dark = Look::tinted([0.0; 3]).opacity(125.0 / 255.0);
+        canvas.sprite("GJ_progressBar_001", mid, 175.0 + up, dark);
+        if self.percent() > 0 {
+            canvas.progress("GJ_progressBar_001", mid, 175.0 + up, self.done(), rgb(0, 255, 0));
+        }
+        canvas.text(FONT, &format!("{}%", self.percent()), mid, 175.0 + up, 0.5, PLAIN);
+        let time = self.clock as u32;
+        canvas.text(GOLD_FONT, &format!("Jumps: {}", self.jumps), mid, 138.3 + up, 0.8, PLAIN);
+        let time = format!("Time: {:02}:{:02}", time / 60, time % 60);
+        canvas.text(GOLD_FONT, &time, mid, 114.1 + up, 0.8, PLAIN);
+        for button in &self.buttons.list {
+            button.draw(canvas, up - lift);
+        }
+    }
+
     fn draw_results(&self, canvas: &mut Canvas, fall: f32) {
         if self.peeking {
             canvas.fade = 0.4;
@@ -1654,20 +1854,9 @@ impl Play {
         canvas.fill([0.0; 3], 0.4 * fall);
         let lift = (self.height - HEIGHT) / 2.0;
         let up = (1.0 - bounce_out(fall)) * self.height + lift;
-        const SIDE: f32 = 183.0;
-        let dark = Look::tinted([0.0; 3]).opacity(0.65);
-        canvas.stretch("square02b_001", mid - SIDE, 35.0 + up, SIDE * 2.0, 255.0, dark);
-        for side in [-1.0, 1.0] {
-            for i in 0..4 {
-                let y = 325.0 + 40.0 * i as f32 + up;
-                let look = Look { opacity: 0.7, ..Look::scaled(0.58) };
-                canvas.sprite("chain_01_001", mid + side * 156.0, y, look);
-            }
-            let look = Look { scale: (-side, 225.0 / 64.0), ..PLAIN };
-            canvas.sprite("GJ_table_side_001", mid + side * SIDE, 162.5 + up, look);
-        }
-        canvas.sprite("GJ_table_top_001", mid, 290.0 + up, PLAIN);
-        canvas.sprite("GJ_table_bottom_001", mid, 35.0 + up, PLAIN);
+        draw_board_back(canvas, up, 290.0, 35.0, 0.65);
+        draw_chains(canvas, up, 290.0);
+        draw_board_front(canvas, up, 290.0, 35.0);
         canvas.sprite(self.end_title(), mid, 240.5 + up, Look::scaled(0.8));
         let time = self.clock as u32;
         let lines = [
@@ -1772,6 +1961,15 @@ pub fn load_effects(assets: &mut Assets, profile: &Profile) {
     }
     if let Err(e) = done {
         eprintln!("{e}");
+    }
+}
+
+/// The share of the way across after some share of the time.
+fn mirrored(t: f32) -> f32 {
+    if t < 0.5 {
+        0.5 * (2.0 * t).powf(MIRROR_EASE)
+    } else {
+        1.0 - 0.5 * (2.0 - 2.0 * t).powf(MIRROR_EASE)
     }
 }
 

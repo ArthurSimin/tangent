@@ -27,6 +27,8 @@ const ROBOT_GRAVITY: f32 = 2400.0;
 const FLAP: f32 = 350.0;
 /// Pull on a ufo while it rises and while it falls.
 const UFO_GRAVITY: (f32, f32) = (1400.0, 950.0);
+/// It stays nearly level in the air.
+const UFO_LEAN: f32 = 5.0;
 const SWING_PULL: f32 = 1300.0;
 const FASTEST_RISE: f32 = 432.0;
 const FASTEST_FALL: f32 = -345.0;
@@ -64,6 +66,8 @@ struct Effects {
     sparks: Emitter,
     thrust: Emitter,
     explode: Emitter,
+    /// What a ufo leaves behind, wherever it is.
+    fumes: Emitter,
 }
 
 pub struct Runner {
@@ -127,6 +131,7 @@ impl Runner {
                 sparks: load("dragEffect", rgb(255, 120, 0))?.cool(rgb(255, 0, 0)),
                 thrust: load("dragEffect", rgb(255, 190, 0))?.cool(rgb(255, 0, 0)),
                 explode: load("explodeEffect", [1.0; 3])?,
+                fumes: load("dragEffect", [1.0; 3])?,
             },
             counts: KINDS.map(|kind| icons::count(assets, kind)),
             random: Random::new(seed),
@@ -158,6 +163,17 @@ impl Runner {
         self.wait = 0.9 + self.random.unit();
         self.next_move = 0.2 + 0.5 * self.random.unit();
         self.time = 0.0;
+    }
+
+    /// Clears the screen and sends in someone new.
+    pub fn restart(&mut self) {
+        self.ribbon.clear();
+        self.line.clear();
+        self.line_age = None;
+        self.blast.clear();
+        let e = &mut self.effects;
+        [&mut e.drag, &mut e.sparks, &mut e.thrust, &mut e.explode, &mut e.fumes].into_iter().for_each(Emitter::clear);
+        self.respawn();
     }
 
     /// Brings one kind onto the screen, for test pictures.
@@ -206,11 +222,15 @@ impl Runner {
         }
         let (x, y) = (self.x, self.y);
         let ship = moving && matches!(self.kind, Kind::Ship | Kind::Jetpack);
+        let ufo = moving && self.kind == Kind::Ufo;
+        let flapping = ufo && self.vy > FLAP * 0.7;
         let (e, r) = (&mut self.effects, &mut self.random);
-        e.drag.run(moving && y <= BOTTOM && !ship);
+        e.drag.run(moving && y <= BOTTOM && !ship || flapping);
+        e.fumes.run(ufo);
         e.sparks.run(ship);
         e.thrust.run(ship && self.rising);
-        e.drag.update(dt, x - 10.0, y - 13.0, r);
+        e.drag.update(dt, if ufo { x } else { x - 10.0 }, y - 13.0, r);
+        e.fumes.update(dt, x - 12.0, y - 7.0, r);
         e.sparks.update(dt, x - 12.0, y - 9.0, r);
         e.thrust.update(dt, x - 12.0, y - 9.0, r);
         e.explode.update(dt, x, y, r);
@@ -263,7 +283,7 @@ impl Runner {
                 }
                 let pull = if self.vy > 0.0 { UFO_GRAVITY.0 } else { UFO_GRAVITY.1 };
                 self.vy = (self.vy - pull * dt).max(FASTEST_FALL);
-                let lean = if grounded { 0.0 } else { -self.vy * 0.03 };
+                let lean = if grounded { 0.0 } else { UFO_LEAN };
                 self.angle += (lean - self.angle) * (dt * 12.0).min(1.0);
             }
             Kind::Ship | Kind::Jetpack => {
@@ -336,7 +356,8 @@ impl Runner {
         if self.rides() {
             icons::load(assets, Kind::Cube, self.rider);
         }
-        self.effects.drag.paint(self.palette.primary);
+        let ufo = self.kind == Kind::Ufo;
+        self.effects.drag.paint(if ufo { [1.0; 3] } else { self.palette.primary });
     }
 
     fn rides(&self) -> bool {
@@ -345,7 +366,7 @@ impl Runner {
 
     pub fn draw(&self, canvas: &mut Canvas, ground: f32) {
         let e = &self.effects;
-        for emitter in [&e.drag, &e.sparks, &e.thrust] {
+        for emitter in [&e.drag, &e.sparks, &e.thrust, &e.fumes] {
             emitter.draw(canvas, 0.0, ground, true);
         }
         self.draw_line(canvas, ground);
@@ -415,7 +436,7 @@ mod tests {
             }
             dir
         });
-        let mut runner = Runner::new(&Assets::new(DIR.clone()), 7).unwrap();
+        let mut runner = Runner::new(&Assets::new(DIR.clone(), 2), 7).unwrap();
         runner.kind = kind;
         runner.y = if runner.flies() { 100.0 } else { BOTTOM };
         runner.wait = 0.0;

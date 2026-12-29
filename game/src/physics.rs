@@ -36,6 +36,9 @@ const NUDGE: f64 = 1.0;
 /// Speeds given by yellow pads and orbs.
 const PAD: f64 = 16.0;
 const ORB: f64 = 11.18;
+/// Pink ones throw less far.
+const PINK_PAD: f64 = 10.5;
+const PINK_ORB: f64 = 8.05;
 /// Speed toward the new floor after touching a gravity pad.
 const FLIP_PAD: f64 = 6.4;
 const SHIP_ROOM: f64 = 300.0;
@@ -60,6 +63,9 @@ pub enum Kind {
     /// Sets gravity: pulling down, or up.
     Down,
     Up,
+    /// Turns the view around, or back.
+    Mirror,
+    Unmirror,
     /// Something in the level starts when it is hit.
     Trigger,
 }
@@ -92,7 +98,10 @@ fn hitbox(id: u32) -> Option<(Kind, f64, f64)> {
         11 => (Up, 25.0, 75.0),
         35 => (Pad, 25.0, 4.0),
         67 => (FlipPad, 25.0, 6.0),
-        36 => (Orb, 36.0, 36.0),
+        140 => (Pad, 25.0, 5.0),
+        36 | 141 => (Orb, 36.0, 36.0),
+        45 => (Mirror, 44.0, 92.0),
+        46 => (Unmirror, 44.0, 92.0),
         142 => (Coin, 40.0, 40.0),
         _ => return None,
     })
@@ -150,6 +159,8 @@ pub enum Event {
     Boosted(usize),
     /// Went through a gravity portal that changed something.
     Turned(usize),
+    /// Went through a mirror portal that changed something.
+    Mirrored(usize),
     Died,
 }
 
@@ -163,6 +174,8 @@ pub struct Player {
     pub flipped: bool,
     /// The button went down in the air and hasn't been used on an orb yet.
     ready: bool,
+    /// The view is the wrong way around. The run itself stays the same.
+    pub mirrored: bool,
     /// Clockwise, in degrees.
     pub rotation: f64,
     pub grounded: bool,
@@ -188,6 +201,7 @@ impl Default for Player {
             speed: 0.0,
             flipped: false,
             ready: false,
+            mirrored: false,
             rotation: 0.0,
             grounded: true,
             ship: false,
@@ -334,12 +348,12 @@ impl Player {
                         continue;
                     }
                     self.touched.push(index);
-                    self.boost(ORB);
+                    self.boost(if b.id == 141 { PINK_ORB } else { ORB });
                     events.push(Event::Boosted(index));
                 }
                 Kind::Pad => {
                     self.touched.push(index);
-                    self.boost(PAD);
+                    self.boost(if b.id == 140 { PINK_PAD } else { PAD });
                     events.push(Event::Boosted(index));
                 }
                 Kind::FlipPad => {
@@ -356,6 +370,13 @@ impl Player {
                         self.speed /= -2.0;
                         self.grounded = false;
                         events.push(Event::Turned(index));
+                    }
+                }
+                Kind::Mirror | Kind::Unmirror => {
+                    self.touched.push(index);
+                    if self.mirrored != (b.kind == Kind::Mirror) {
+                        self.mirrored = !self.mirrored;
+                        events.push(Event::Mirrored(index));
                     }
                 }
                 Kind::Trigger => {
@@ -438,6 +459,8 @@ impl Player {
         } else {
             self.room = (0.0, f64::INFINITY);
             self.ship = false;
+            // A click held since flying doesn't use the next orb.
+            self.ready = false;
             events.push(Event::BecameCube(index));
         }
     }

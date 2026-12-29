@@ -291,12 +291,13 @@ impl Wave {
         if self.age < 0.0 {
             return;
         }
+        canvas.anchor = Some(self.x + dx);
         let t = (self.age / self.time).clamp(0.0, 1.0);
         let (grown, visible) = match self.flow {
             Flow::Slowing => (1.0 - (1.0 - t).powi(2), 1.0 - t),
             Flow::Steady => (t, 1.0 - t),
             Flow::Gathering => (t, t.sqrt()),
-            Flow::Flare => (t, (t / 0.33).min((1.0 - t) / 0.5).min(1.0)),
+            Flow::Flare => (t, (t / 0.4).min((1.0 - t) / 0.5).min(1.0)),
         };
         let radius = (self.from + (self.to - self.from) * grown).max(0.1);
         let look = Look { additive: true, ..Look::tinted(self.color) }
@@ -314,12 +315,14 @@ impl Wave {
                 let (a, b) = (point(i), point(i + 1));
                 canvas.shape([at(a, inner), at(b, inner), at(b, outer), at(a, outer)], look);
             }
+            canvas.anchor = None;
             return;
         }
         let middle = (self.x + dx, self.y + dy);
         for i in (0..SIDES).step_by(2) {
             canvas.shape([middle, point(i), point(i + 1), point(i + 2)], look);
         }
+        canvas.anchor = None;
     }
 }
 
@@ -334,6 +337,9 @@ pub fn draw_ribbon(
     // The two edges of the ribbon at each point, square to its direction,
     // and how far along it is.
     let mut along = 0.0;
+    // Each point goes across by itself, so the ribbon folds and opens again.
+    let trail: Vec<_> = trail.iter().map(|&(x, y, age)| (canvas.across(x + ox) - ox, y, age)).collect();
+    let mirror = std::mem::take(&mut canvas.mirror);
     let edges: Vec<_> = (0..trail.len())
         .map(|i| {
             let (x, y, _) = trail[i];
@@ -346,7 +352,7 @@ pub fn draw_ribbon(
         })
         .collect();
     let sprite = format!("streak_{:02}_001", style);
-    for (pair, point) in edges.windows(2).zip(trail) {
+    for (pair, point) in edges.windows(2).zip(&trail) {
         let left = 1.0 - point.2 / time;
         let look = Look { additive: true, ..Look::tinted(color) };
         let [(a, b, from), (c, d, to)] = [pair[0], pair[1]];
@@ -370,4 +376,5 @@ pub fn draw_ribbon(
             canvas.shape([inner(a, b), inner(c, d), inner(d, c), inner(b, a)], look);
         }
     }
+    canvas.mirror = mirror;
 }

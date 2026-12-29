@@ -14,6 +14,7 @@ use crate::{
     render::{Renderer, view as view_of},
     rewards::Rewards,
     select::Select,
+    settings::{Panel, Window},
     runner::Runner,
     ui::{Action, Popup},
 };
@@ -100,6 +101,34 @@ pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
                     popup.update(1.0);
                     popup.draw(canvas);
                 }
+            });
+        }
+        // One of the windows over the menu, and how many times to turn its page.
+        ("loading", [part]) => {
+            let part = parse(part)?;
+            renderer.draw(&view, &mut assets, shown, |canvas| crate::menu::draw_loading(canvas, part));
+        }
+        ("panel", [name, turns]) => {
+            let menu = Menu::new(shown, None);
+            let window = match *name {
+                "options" => Window::Options,
+                "video" => Window::Video,
+                "advanced" => Window::Advanced,
+                "achievements" => Window::Achievements,
+                "stats" => Window::Stats,
+                _ => Window::Settings,
+            };
+            let first = if matches!(window, Window::Achievements | Window::Stats) { window } else { Window::Settings };
+            let mut panel = Panel::new(first, shown, &profile, &rewards);
+            panel.open(window, &profile);
+            for i in 0..parse(turns)? as usize {
+                if window == Window::Options { panel.tab(i + 1, &profile) } else { panel.turn(1, &profile) }
+            }
+            panel.load(&mut assets);
+            panel.update(1.0);
+            renderer.draw(&view, &mut assets, shown, |canvas| {
+                menu.draw(canvas);
+                panel.draw(canvas);
             });
         }
         ("popup", [name]) => {

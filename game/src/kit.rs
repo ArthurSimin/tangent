@@ -8,7 +8,7 @@ use crate::{
     profile::{COLORS, DEATHS, FIRES, KINDS, Kind, Palette, Profile, TRAILS},
     render::{Canvas, HEIGHT, Look, PLAIN, View},
     rewards::{Item, Rewards, earned, load_results},
-    ui::{Action, Button, Buttons, elastic_out},
+    ui::{Action, Button, Buttons, PRESS_SCALE, PRESS_TIME, bounce_out},
 };
 
 const COLUMNS: usize = 12;
@@ -66,8 +66,8 @@ pub struct Kit {
     picker: Option<Slot>,
     down: Option<Spot>,
     typing: bool,
-    /// Seconds since the big icon changed, and since a tab was pressed.
-    changed: f32,
+    /// Seconds since something was pressed.
+    pressed: f32,
     time: f32,
     width: f32,
     /// How far the middle is above its usual height.
@@ -115,7 +115,7 @@ impl Kit {
             picker: None,
             down: None,
             typing: false,
-            changed: 9.0,
+            pressed: 0.0,
             time: 0.0,
             width: 0.0,
             up: 0.0,
@@ -189,7 +189,7 @@ impl Kit {
 
     pub fn update(&mut self, assets: &mut Assets, dt: f32) {
         self.time += dt;
-        self.changed += dt;
+        self.pressed += dt;
         self.buttons.update(dt);
         let from = self.page * PER_PAGE;
         let missing: Vec<_> = self
@@ -277,6 +277,7 @@ impl Kit {
         self.typing = false;
         if self.picker.is_some() || !self.buttons.press(assets, x, y) {
             self.down = self.spot(x, y);
+            self.pressed = 0.0;
         }
     }
 
@@ -303,7 +304,6 @@ impl Kit {
                     Some(Item::Icon(kind, n)) => {
                         self.profile.icons[kind as usize] = n;
                         self.profile.shown = kind as usize;
-                        self.changed = 0.0;
                     }
                     Some(Item::Trail(n)) => self.profile.trail = n,
                     Some(Item::Fire(n)) => self.profile.fire = n,
@@ -373,7 +373,7 @@ impl Kit {
 
     /// How large something is drawn while it is pressed.
     fn swell(&self, spot: Spot) -> f32 {
-        if self.down == Some(spot) { 1.15 } else { 1.0 }
+        if self.down == Some(spot) { 1.0 + PRESS_SCALE * bounce_out(self.pressed / PRESS_TIME) } else { 1.0 }
     }
 
     pub fn draw(&self, canvas: &mut Canvas, rewards: &Rewards) {
@@ -392,9 +392,8 @@ impl Kit {
         let line = Look { scale: (0.96, 1.0), additive: true, ..PLAIN };
         canvas.sprite("floorLine_01_001", mid, LINE, line);
         let kind = KINDS[self.profile.shown];
-        let bounce = 0.8 + 0.2 * elastic_out(self.changed / 0.4, 0.4);
         let lift = if kind == Kind::Cube { 24.2 } else { 23.0 };
-        let look = Look::scaled(1.6 * bounce);
+        let look = Look::scaled(1.6);
         icons::draw_own(canvas, &self.profile, kind, mid, LINE + lift, look);
 
         for (i, tab) in TABS.iter().enumerate() {
@@ -570,14 +569,14 @@ mod tests {
     use super::*;
 
     fn kit() -> Kit {
-        let assets = Assets::new(Default::default());
+        let assets = Assets::new(Default::default(), 2);
         let mut kit = Kit::new(&assets, &Profile::default(), (569.0, 320.0));
         kit.counts = [100; 9];
         kit
     }
 
     fn tap(kit: &mut Kit, x: f32, y: f32) -> Action {
-        let assets = Assets::new(Default::default());
+        let assets = Assets::new(Default::default(), 2);
         kit.press(&assets, x, y);
         kit.release(x, y, &Rewards::everything())
     }
@@ -607,7 +606,7 @@ mod tests {
 
     #[test]
     fn locked_things_explain_themselves() {
-        let assets = Assets::new(Default::default());
+        let assets = Assets::new(Default::default(), 2);
         let rewards = Rewards::new();
         let mut kit = kit();
         let tap = |kit: &mut Kit, x: f32, y: f32| {

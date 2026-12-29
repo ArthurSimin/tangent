@@ -1,8 +1,9 @@
 //! The main menu.
 
 use crate::{
-    render::{Canvas, HEIGHT, Look, View},
+    render::{Canvas, HEIGHT, Look, PLAIN, View},
     runner::Runner,
+    settings::Window,
     ui::{Action, Button, Buttons, draw_ground, mix, rgb},
 };
 
@@ -64,12 +65,20 @@ impl Menu {
             Button::new("gj_twitchIcon_001", 109.0, 55.0, 0.8, Link(TWITCH)),
             Button::new("gj_discordIcon_001", 109.0, 26.0, 0.8, Link(DISCORD)),
             Button::new("robtoplogo_small", 50.0, 25.0, 0.8, Link(ROBTOP)),
-            Button::new("GJ_achBtn_001", mid - 83.4, 45.0, 1.0, Locked),
-            Button::new("GJ_optionsBtn_001", mid - 27.8, 45.0, 1.0, Locked),
-            Button::new("GJ_statsBtn_001", mid + 27.8, 45.0, 1.0, Locked),
+            Button::new("GJ_achBtn_001", mid - 83.4, 45.0, 1.0, OpenPanel(Window::Achievements)),
+            Button::new("GJ_optionsBtn_001", mid - 27.8, 45.0, 1.0, OpenPanel(Window::Settings)),
+            Button::new("GJ_statsBtn_001", mid + 27.8, 45.0, 1.0, OpenPanel(Window::Stats)),
             Button::new("GJ_ngBtn_001", mid + 83.4, 45.0, 1.0, Locked),
             Button::new("GJ_newsBtn_001", width - 43.0, 45.0, 0.85, Locked),
         ];
+    }
+
+    /// The background and the characters begin anew each time it opens.
+    pub fn restart(&mut self) {
+        self.time = 0.0;
+        if let Some(runner) = &mut self.runner {
+            runner.restart();
+        }
     }
 
     pub fn update(&mut self, dt: f32, width: f32) {
@@ -105,10 +114,11 @@ impl Menu {
             canvas.stretch("game_bg_01_001", x, 0.0, tile, tile, Look::tinted(color));
             x += tile;
         }
-        draw_ground(canvas, GROUND, ground, color);
+        // The ground hides whatever reaches below its line.
         if let Some(runner) = &self.runner {
             runner.draw(canvas, GROUND);
         }
+        draw_ground(canvas, GROUND, ground, color);
 
         let mid = width / 2.0;
         canvas.stick(2.0);
@@ -122,4 +132,21 @@ impl Menu {
         self.buttons.draw(canvas);
         canvas.sprite("exMark_001", width - 28.0, 69.0, Look::scaled(0.7));
     }
+}
+
+/// Shown while the pictures are read again; `part` of them are there.
+pub fn draw_loading(canvas: &mut Canvas, part: f32) {
+    let (width, mid) = (canvas.width, canvas.width / 2.0);
+    let tile = (width + 40.0).max(canvas.height);
+    let blue = Look::tinted(rgb(0, 102, 255));
+    canvas.stretch("game_bg_01_001", (width - tile) / 2.0, (canvas.height - tile) / 2.0, tile, tile, blue);
+    canvas.stick(1.0);
+    canvas.sprite("RobTopLogoBig_001", mid, 240.0, PLAIN);
+    canvas.sprite("GJ_logo_001", mid, 160.0, PLAIN);
+    canvas.tile("sliderBar", mid - 102.0, 96.0, 204.0 * part, 8.0, PLAIN);
+    canvas.sprite("slidergroove", mid, 100.0, PLAIN);
+    canvas.text("goldFont", "Loading resources", mid - 1.0, 59.8, 0.7, PLAIN);
+    canvas.stick(0.0);
+    canvas.sprite("fmodLogo", width - 33.1, 33.0, Look { color: [0.0; 3], ..Look::scaled(0.6) });
+    canvas.sprite("cocos2DxLogo", width - 33.1, 12.1, Look::scaled(0.6));
 }

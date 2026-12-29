@@ -4,10 +4,11 @@ use crate::{
     assets::{Assets, PIXELS_PER_UNIT},
     render::{Canvas, HEIGHT, Look, PLAIN, View},
     rewards::{Item, Unlock, Words},
+    settings::{Opt, Window, wrap},
 };
 
-const PRESS_SCALE: f32 = 0.26;
-const PRESS_TIME: f32 = 0.3;
+pub const PRESS_SCALE: f32 = 0.26;
+pub const PRESS_TIME: f32 = 0.3;
 
 /// What pressing a button does.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -40,6 +41,25 @@ pub enum Action {
     SaveProfile,
     ClosePopup,
     AcceptNotice,
+    /// Out of the level, without asking again.
+    LeaveLevel,
+    OpenPanel(Window),
+    /// Goes back from a window of the settings, or closes the panel.
+    ClosePanel,
+    /// Turns an option on or off.
+    Toggle(Opt),
+    /// Tells what an option does.
+    About(&'static str, &'static str),
+    /// Other pages of options or achievements.
+    Tab(usize),
+    Turn(i32),
+    /// Video options, which wait for the last of these.
+    Pick(Opt),
+    Size(i32),
+    Quality(i32),
+    ApplyVideo,
+    EditFps,
+    ApplyFps,
 }
 
 /// What a button looks like.
@@ -47,6 +67,8 @@ enum Face {
     Sprite(&'static str),
     /// Words on a stretched picture, with the size of the whole button.
     Text { text: &'static str, font: &'static str, scale: f32, back: &'static str, size: (f32, f32) },
+    /// A box with or without a tick.
+    Check(bool),
     /// Only a place to press; what's there is drawn elsewhere.
     Area(f32, f32),
 }
@@ -54,12 +76,14 @@ enum Face {
 pub struct Button {
     face: Face,
     x: f32,
-    y: f32,
+    pub y: f32,
     scale: f32,
     flip: bool,
     lock: bool,
     pub action: Action,
     held: bool,
+    /// Greyed out; pressing it does nothing.
+    dim: bool,
     /// Seconds since the press or release began.
     since: f32,
     from: f32,
@@ -73,7 +97,7 @@ impl Button {
     fn with(face: Face, x: f32, y: f32, scale: f32, action: Action) -> Self {
         Self {
             face, x, y, scale, flip: false, lock: action == Action::Locked, action, held: false,
-            since: PRESS_TIME, from: 0.0,
+            dim: false, since: PRESS_TIME, from: 0.0,
         }
     }
 
@@ -91,12 +115,29 @@ impl Button {
         Self::with(face, x, y, 1.0, action)
     }
 
+    /// Words as wide as `long` on a button of any size.
+    pub fn plate(
+        text: &'static str, font: &'static str, scale: f32, back: &'static str, x: f32, y: f32,
+        size: (f32, f32), action: Action,
+    ) -> Self {
+        Self::with(Face::Text { text, font, scale, back, size }, x, y, 1.0, action)
+    }
+
+    pub fn check(on: bool, x: f32, y: f32, scale: f32, action: Action) -> Self {
+        Self::with(Face::Check(on), x, y, scale, action)
+    }
+
     pub fn area(x: f32, y: f32, size: (f32, f32), action: Action) -> Self {
         Self::with(Face::Area(size.0, size.1), x, y, 1.0, action)
     }
 
     pub fn flipped(mut self) -> Self {
         self.flip = true;
+        self
+    }
+
+    pub fn dimmed(mut self, dim: bool) -> Self {
+        self.dim = dim;
         self
     }
 
@@ -119,6 +160,12 @@ impl Button {
         }
     }
 
+    /// Back to its usual size at once, as when it does what it's for. Only
+    /// when the pointer slides off does it shrink back slowly.
+    fn rest(&mut self) {
+        (self.held, self.since, self.from) = (false, PRESS_TIME, 0.0);
+    }
+
     pub fn draw(&self, canvas: &mut Canvas, lift: f32) {
         let y = self.y + lift;
         let size = self.scale * self.swell();
@@ -126,12 +173,20 @@ impl Button {
         if self.flip {
             look = look.flip_x();
         }
+        if self.dim {
+            look.color = GREY;
+        }
         match &self.face {
             Face::Sprite(sprite) => canvas.sprite(sprite, self.x, y, look),
             Face::Text { text, font, scale, back, size: (w, h) } => {
                 let corner = (h * 0.45).min(13.0) * size;
                 canvas.panel(back, self.x, y, (w * size, h * size), corner, PLAIN);
-                canvas.text(font, text, self.x, y + 1.0, scale * size, PLAIN);
+                let left = if *font == "goldFont" { 0.8 * scale } else { 0.0 };
+                canvas.text(font, text, self.x - left * size, y + 1.4 + 0.6 * scale, scale * size, PLAIN);
+            }
+            Face::Check(on) => {
+                let name = if *on { "GJ_checkOn_001" } else { "GJ_checkOff_001" };
+                canvas.sprite(name, self.x, y, look);
             }
             Face::Area(..) => {}
         }
@@ -150,6 +205,7 @@ impl Button {
                 .frame(sprite)
                 .map_or((0.0, 0.0), |f| (f.w / PIXELS_PER_UNIT, f.h / PIXELS_PER_UNIT)),
             Face::Text { size, .. } => *size,
+            Face::Check(_) => (31.0, 31.0),
             Face::Area(w, h) => (*w, *h),
         };
         (w * self.scale / 2.0, h * self.scale / 2.0)
@@ -157,7 +213,7 @@ impl Button {
 
     fn contains(&self, assets: &Assets, x: f32, y: f32) -> bool {
         let (w, h) = self.half(assets);
-        (x - self.x).abs() <= w && (y - self.y).abs() <= h
+        !self.dim && (x - self.x).abs() <= w && (y - self.y).abs() <= h
     }
 }
 
@@ -172,6 +228,8 @@ pub struct Slider {
     pub y: f32,
     pub value: f32,
     held: bool,
+    /// How much larger than in the pause menu.
+    size: f32,
 }
 
 impl Slider {
@@ -183,16 +241,21 @@ impl Slider {
     const KNOB: f32 = 8.5;
 
     pub fn new(x: f32, y: f32, value: f32) -> Self {
-        Self { x, y, value, held: false }
+        Self { x, y, value, held: false, size: 1.0 }
+    }
+
+    pub fn sized(mut self, size: f32) -> Self {
+        self.size = size;
+        self
     }
 
     fn set(&mut self, x: f32) {
-        self.value = ((x - self.x) / Self::WIDTH + 0.5).clamp(0.0, 1.0);
+        self.value = ((x - self.x) / (Self::WIDTH * self.size) + 0.5).clamp(0.0, 1.0);
     }
 
     pub fn press(&mut self, x: f32, y: f32) -> bool {
-        self.held = (x - self.x).abs() <= Self::WIDTH / 2.0 + Self::KNOB
-            && (y - self.y).abs() <= Self::KNOB * 1.3;
+        self.held = (x - self.x).abs() <= (Self::WIDTH / 2.0 + Self::KNOB) * self.size
+            && (y - self.y).abs() <= Self::KNOB * 1.3 * self.size;
         if self.held {
             self.set(x);
         }
@@ -212,12 +275,13 @@ impl Slider {
     }
 
     pub fn draw(&self, canvas: &mut Canvas) {
-        let left = self.x - Self::START;
-        let knob_x = self.x + Self::WIDTH * (self.value - 0.5);
-        canvas.tile("sliderBar", left, self.y - 2.9, knob_x - left, 5.8, PLAIN);
-        canvas.sprite("slidergroove", self.x, self.y, Look::scaled(Self::SCALE));
+        let size = self.size;
+        let left = self.x - Self::START * size;
+        let knob_x = self.x + Self::WIDTH * size * (self.value - 0.5);
+        canvas.tile("sliderBar", left, self.y - 2.9 * size, knob_x - left, 5.8 * size, PLAIN);
+        canvas.sprite("slidergroove", self.x, self.y, Look::scaled(Self::SCALE * size));
         let knob = if self.held { "sliderthumbsel" } else { "sliderthumb" };
-        canvas.sprite(knob, knob_x, self.y, Look::scaled(Self::SCALE * 0.92));
+        canvas.sprite(knob, knob_x, self.y, Look::scaled(Self::SCALE * 0.92 * size));
     }
 }
 
@@ -240,6 +304,8 @@ pub struct Popup {
 }
 
 const WHITE: [f32; 3] = [1.0; 3];
+/// What can't be used at the moment.
+pub const GREY: [f32; 3] = [0.59; 3];
 const LINK: [f32; 3] = rgb(96, 171, 239);
 const RED: [f32; 3] = rgb(255, 90, 90);
 
@@ -286,6 +352,24 @@ impl Popup {
         ];
         let ok = Button::text("OK", view.0 / 2.0, 120.0, 56.0, Action::ClosePopup);
         Self::new(view, "Not Ready Yet", lines, Style::Message, vec![ok])
+    }
+
+    /// What an option does.
+    pub fn about(assets: &Assets, view: View, name: &str, text: &str) -> Self {
+        let lines = wrap(assets, "chatFont", text, 260.0);
+        let lines = lines.iter().map(|l| vec![(l.as_str(), WHITE)]).collect();
+        let ok = Button::text("OK", view.0 / 2.0, 120.0, 56.0, Action::ClosePopup);
+        Self::new(view, &name.replace('\n', " "), lines, Style::Message, vec![ok])
+    }
+
+    /// With the confirmation for leaving a level switched on.
+    pub fn leave(view: View) -> Self {
+        let mid = view.0 / 2.0;
+        let line = vec![("Are you sure you want to ", WHITE), ("exit", RED), ("?", WHITE)];
+        Self::new(view, "Exit Level", vec![line], Style::Message, vec![
+            Button::text("Cancel", mid - 39.6, 120.0, 107.0, Action::ClosePopup),
+            Button::text("Exit", mid + 60.4, 120.0, 73.0, Action::LeaveLevel),
+        ])
     }
 
     /// Shown once, on the first start.
@@ -446,8 +530,12 @@ impl Buttons {
     pub fn release(&mut self) -> Action {
         let Some(i) = self.active.take() else { return Action::Nothing };
         let fire = self.list[i].held;
-        self.list[i].set_held(false);
-        if fire { self.list[i].action } else { Action::Nothing }
+        if fire {
+            self.list[i].rest();
+            self.list[i].action
+        } else {
+            Action::Nothing
+        }
     }
 
     pub fn draw(&self, canvas: &mut Canvas) {
@@ -456,6 +544,35 @@ impl Buttons {
         }
     }
 }
+
+/// The green board on chains that results, settings and lists are shown on.
+/// `up` is how far above its place it hangs.
+pub fn draw_board_back(canvas: &mut Canvas, up: f32, top: f32, bottom: f32, opacity: f32) {
+    let mid = canvas.width / 2.0;
+    let dark = Look::tinted([0.0; 3]).opacity(opacity);
+    canvas.stretch("square02b_001", mid - BOARD, bottom + up, BOARD * 2.0, top - bottom, dark);
+}
+
+/// What the board hangs from.
+pub fn draw_chains(canvas: &mut Canvas, up: f32, top: f32) {
+    for side in [-1.0, 1.0] {
+        let x = canvas.width / 2.0 + side * 156.0;
+        canvas.sprite("chain_01_001", x, top + 43.5 + up, PLAIN.opacity(0.7));
+    }
+}
+
+pub fn draw_board_front(canvas: &mut Canvas, up: f32, top: f32, bottom: f32) {
+    let mid = canvas.width / 2.0;
+    for side in [-1.0, 1.0] {
+        let look = Look { scale: (-side, (top - bottom - 30.0) / 64.0), ..PLAIN };
+        canvas.sprite("GJ_table_side_001", mid + side * BOARD, (top + bottom) / 2.0 + up, look);
+    }
+    canvas.sprite("GJ_table_top_001", mid, top + up, PLAIN);
+    canvas.sprite("GJ_table_bottom_001", mid, bottom + up, PLAIN);
+}
+
+/// Half of its width.
+const BOARD: f32 = 183.0;
 
 pub fn bounce_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

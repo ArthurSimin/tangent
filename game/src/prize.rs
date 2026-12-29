@@ -21,7 +21,8 @@ const GRAVITY: f32 = 1584.0;
 const FLOOR: f32 = 14.0;
 /// Seconds a flying thing takes from turning toward its counter to reaching it.
 const RETURN: f32 = 0.6;
-const MOST_ORBS: u32 = 24;
+/// About 70 to 85 can be seen at once for both 87 and 144 orbs.
+const MOST_ORBS: u32 = 90;
 
 const ORB_BLUE: [f32; 3] = rgb(100, 255, 255);
 const STAR_YELLOW: [f32; 3] = rgb(255, 255, 0);
@@ -128,7 +129,7 @@ impl Prize {
         let before = self.time;
         self.time += dt;
         let now = self.time;
-        let passed = |at: f32| before < at && now >= at;
+        let passed = |at: f32| before <= at && now > at;
         for coin in 0..3 {
             if self.new[coin] && passed(self.coin_at(coin) + COIN_TIME * TOUCH) {
                 let (x, y) = Self::coin_place(coin);
@@ -137,13 +138,17 @@ impl Prize {
                     ..Wave::default()
                 });
                 self.sparkle((x, y), 22, 190.0, [1.0, 1.0, 0.8], r);
-                sound("gold01.ogg");
+                sound("highscoreGet02.ogg");
             }
         }
         let [stars, orbs] = self.won;
+        if stars + orbs > 0 && passed(self.prize_at()) {
+            sound("buyItem01.ogg");
+        }
         if stars + orbs > 0 && passed(self.prize_at() + BURST) {
             self.burst(r);
-            sound("highscoreGet02.ogg");
+            sound("gold02.ogg");
+            sound("magicExplosion.ogg");
         }
         for speck in &mut self.specks {
             speck.age += dt;
@@ -178,27 +183,26 @@ impl Prize {
         }
         if stars > 0 {
             self.sparkle((120.0, 192.0), 25, 260.0, [1.0, 1.0, 0.8], r);
-            self.flying.push(Flying {
-                star: true, x: 120.0, y: 192.0, vx: -100.0, vy: 560.0, age: 0.0, turns: 1.2, worth: stars, turn: 0.0,
-            });
         }
         if orbs > 0 {
             self.sparkle((120.0, 157.0), 25, 260.0, ORB_BLUE, r);
         }
-        let many = orbs.min(MOST_ORBS);
-        for i in 0..many {
-            self.flying.push(Flying {
-                star: false,
-                x: 120.0,
-                y: 157.0,
-                vx: r.unit() * 520.0 - 260.0,
-                vy: r.unit() * 640.0 - 60.0,
-                age: 0.0,
-                turns: 0.95 + 0.5 * r.unit(),
-                // Shares that add up exactly.
-                worth: orbs * (i + 1) / many - orbs * i / many,
-                turn: 0.0,
-            });
+        // Every star flies on its own; many orbs share the way.
+        for (star, won, many, y) in [(true, stars, stars, 192.0), (false, orbs, orbs.min(MOST_ORBS), 157.0)] {
+            for i in 0..many {
+                self.flying.push(Flying {
+                    star,
+                    x: 120.0,
+                    y,
+                    vx: r.unit() * 520.0 - 260.0,
+                    vy: r.unit() * 640.0 - 60.0,
+                    age: 0.0,
+                    turns: 0.95 + 0.5 * r.unit(),
+                    // Shares that add up exactly.
+                    worth: won * (i + 1) / many - won * i / many,
+                    turn: 0.0,
+                });
+            }
         }
     }
 
@@ -344,14 +348,14 @@ mod tests {
     fn every_star_and_orb_reaches_its_counter() {
         let mut random = Random::new(3);
         for orbs in [1, 7, 30, 125] {
-            let mut prize = Prize::new([true, false, false], [true, true, true], [2, 121], [3, 121 + orbs]);
+            let mut prize = Prize::new([true, false, false], [true, true, true], [2, 121], [9, 121 + orbs]);
             let mut sounds = 0;
             for _ in 0..600 {
                 prize.update(1.0 / 60.0, 284.4, &mut random, &mut |_| sounds += 1);
             }
-            assert_eq!(prize.counts, [3, 121 + orbs]);
-            // Two new coins and the burst.
-            assert_eq!(sounds, 3);
+            assert_eq!(prize.counts, [9, 121 + orbs]);
+            // Two new coins, the prize and the two of its burst.
+            assert_eq!(sounds, 5);
             assert!(prize.shown == [0.0; 2] && prize.flying.is_empty());
         }
     }

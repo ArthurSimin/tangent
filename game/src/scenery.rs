@@ -1,6 +1,7 @@
 //! How each level object looks: its sprites, colour and drawing order.
 
 use crate::{
+    assets::{Assets, PIXELS_PER_UNIT},
     level::Object,
     profile::Palette,
     render::{Canvas, Look, PLAIN},
@@ -35,7 +36,7 @@ const PADS: i32 = 5012;
 const DECOR: i32 = 3009;
 const RODS: i32 = 994;
 const PORTAL_FRONT: i32 = 5013;
-const PORTAL_BACK: i32 = 3911;
+pub const PORTAL_BACK: i32 = 3911;
 
 fn look_up(id: u32) -> Option<Art> {
     Some(match id {
@@ -64,14 +65,19 @@ fn look_up(id: u32) -> Option<Art> {
         39 => art("spike_02_001", "spike_02_glow_001", White, BLOCKS),
         40 => art("colorPlank_01_001", "plank_01_glow_001", White, BLOCKS),
         41 => art("chain_01_001", "", Primary, DECOR),
+        45 => art("portal_05_front_001", "", White, PORTAL_FRONT),
+        46 => art("portal_06_front_001", "", White, PORTAL_FRONT),
         54 => art("d_ball_05_001", "", Secondary, DECOR),
         62 => art("square_b_01_001", "", Black, BLOCKS),
         65 => art("square_b_04_001", "", Black, BLOCKS),
         66 => art("square_b_05_001", "", Black, BLOCKS),
         67 => art("gravbump_01_001", "gravbump_01_glow_001", White, PADS),
         68 => art("square_b_06_001", "", Black, BLOCKS),
+        73 => art("square_c_05_001", "", White, 993),
         103 => art("spike_03_001", "spike_03_glow_001", White, BLOCKS),
         110 => art("d_chain_02_001", "", Primary, DECOR),
+        140 => art("bump_03_001", "bump_03_glow_001", White, PADS),
+        141 => art("ring_03_001", "ring_03_glow_001", White, PADS),
         142 => art("secretCoin_01_001", "", White, 5009),
         _ => return None,
     })
@@ -79,11 +85,18 @@ fn look_up(id: u32) -> Option<Art> {
 
 const RINGS: [&str; 3] = ["rod_ball_01_001", "rod_ball_02_001", "rod_ball_03_001"];
 
+/// How tall an object is at most, whichever way it is turned.
+pub fn height(assets: &Assets, id: u32) -> f32 {
+    let frame = look_up(id).and_then(|art| assets.frame(art.sprite));
+    let ring = if matches!(id, 15..=17) { 60.0 } else { 0.0 };
+    frame.map_or(0.0, |f| f.w.max(f.h) / PIXELS_PER_UNIT) + ring
+}
+
 /// The layers an object draws on; portals have a half behind the player.
 pub fn layers(id: u32) -> Vec<i32> {
     match (look_up(id), id) {
         (None, _) => vec![],
-        (Some(a), 10..=13) => vec![PORTAL_BACK, a.layer],
+        (Some(a), 10..=13 | 45 | 46) => vec![PORTAL_BACK, a.layer],
         (Some(a), 15..=17) => vec![a.layer, DECOR + 1],
         (Some(a), _) => vec![a.layer],
     }
@@ -136,10 +149,19 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
     };
 
     match object.id {
-        10..=13 if layer == PORTAL_BACK => {
+        10..=13 | 45 | 46 if layer == PORTAL_BACK => {
             let back = art.sprite.replace("front", "back");
             canvas.sprite(&back, pose.x, pose.y, look);
+            canvas.unturned = true;
             canvas.sprite(&back, pose.x, pose.y, lit);
+            canvas.unturned = false;
+        }
+        45 | 46 => {
+            canvas.sprite(art.sprite, pose.x, pose.y, look);
+            // The light keeps facing the old way when the portal turns around.
+            canvas.unturned = true;
+            canvas.sprite(art.sprite, pose.x, pose.y, lit);
+            canvas.unturned = false;
         }
         10..=13 => {
             canvas.sprite(art.sprite, pose.x, pose.y, look);
@@ -172,8 +194,8 @@ pub fn draw(canvas: &mut Canvas, object: &Object, layer: i32, pose: &Pose) {
             canvas.sprite(RINGS[pose.ring % RINGS.len()], x, y, look);
         }
         // Orbs beat with the music too, and light up when used.
-        36 => {
-            let size = pose.scale * (0.4 + 0.6 * pose.pulse).max(1.1 * pose.flash);
+        36 | 141 => {
+            let size = pose.scale * (0.3 + pose.pulse).max(1.1 * pose.flash);
             let look = Look { scale: (size, size), ..base };
             canvas.sprite(art.glow, pose.x, pose.y, Look { additive: true, ..look });
             canvas.sprite(art.sprite, pose.x, pose.y, look);

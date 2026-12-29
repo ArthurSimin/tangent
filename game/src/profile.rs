@@ -1,6 +1,6 @@
 //! What the player has chosen, kept between sessions: icons, colours, volume.
 
-use crate::ui::rgb;
+use crate::{settings::Options, ui::rgb};
 use std::path::PathBuf;
 
 /// Where Tangent keeps its own files.
@@ -137,6 +137,14 @@ pub struct Profile {
     pub explode: bool,
     pub music: f32,
     pub sound: f32,
+    /// What is switched on in the settings.
+    pub options: Options,
+    /// The size of the window, when it doesn't fill the screen.
+    pub window: (u32, u32),
+    /// Which pictures to load: 0 picks by itself, 1 to 3 are low to high.
+    pub quality: usize,
+    /// How many pictures a second to draw when that is unlocked.
+    pub fps: u32,
     /// The notice on the first start has been accepted.
     pub accepted: bool,
     /// The Icon Kit has been opened, so the menu needn't point at it.
@@ -160,6 +168,10 @@ impl Default for Profile {
             explode: true,
             music: 1.0,
             sound: 1.0,
+            options: Options::default(),
+            window: (1280, 720),
+            quality: 0,
+            fps: 60,
             accepted: false,
             visited: false,
         }
@@ -181,10 +193,10 @@ impl Profile {
         let icons = self.icons.map(|i| i.to_string()).join(" ");
         format!(
             "name {}\nicons {icons}\nshown {}\ncolors {} {} {}\nglow {}\njetpack {}\ntrail {}\nfire {}\ndeath {}\n\
-             explode {}\nmusic {}\nsound {}\naccepted {}\nvisited {}\n",
+             explode {}\nmusic {}\nsound {}\nwindow {} {}\nquality {}\nfps {}\naccepted {}\nvisited {}\n{}",
             self.name, self.shown, self.primary, self.secondary, self.glow, self.glowing as u8,
             self.jetpack as u8, self.trail, self.fire, self.death, self.explode as u8, self.music, self.sound,
-            self.accepted as u8, self.visited as u8,
+            self.window.0, self.window.1, self.quality, self.fps, self.accepted as u8, self.visited as u8, self.options.write(),
         )
     }
 
@@ -194,6 +206,10 @@ impl Profile {
         for line in text.lines() {
             if let Some(name) = line.strip_prefix("name ") {
                 this.name = name.trim().chars().take(20).collect();
+                continue;
+            }
+            if let Some(option) = line.strip_prefix("set ") {
+                this.options.read(option);
                 continue;
             }
             let mut words = line.split_whitespace();
@@ -223,6 +239,13 @@ impl Profile {
                 "explode" => this.explode = on,
                 "music" => this.music = first.clamp(0.0, 1.0),
                 "sound" => this.sound = first.clamp(0.0, 1.0),
+                "window" => {
+                    if let [w, h] = values[..] {
+                        this.window = ((w as u32).clamp(320, 7680), (h as u32).clamp(240, 4320));
+                    }
+                }
+                "quality" => this.quality = (first as usize).min(3),
+                "fps" => this.fps = (first as u32).clamp(30, 1000),
                 "accepted" => this.accepted = on,
                 "visited" => this.visited = on,
                 _ => {}
@@ -265,6 +288,8 @@ mod tests {
     fn survives_saving_and_odd_files() {
         let mut p = Profile { primary: 3, jetpack: true, music: 0.25, name: "A B".into(), ..Profile::default() };
         p.icons[0] = 44;
+        (p.window, p.quality, p.fps) = ((800, 600), 2, 144);
+        p.options.flip(crate::settings::Opt::ShowFps);
         assert_eq!(Profile::parse(&p.write()), p);
         assert_eq!(Profile::parse("icons\ncolors 9999 x\nmusic 7\ntrail 0\nhm 3"), Profile {
             primary: 106,
