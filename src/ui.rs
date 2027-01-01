@@ -17,6 +17,14 @@ pub const HEIGHT: f32 = 560.0;
 const UNIT: f32 = HEIGHT / 320.0;
 const WIDE: f32 = WIDTH / UNIT;
 
+/// The window's own outline, like an icon's: white around black. The corners have to stay small enough to
+/// hide the square ones of what's inside.
+const WHITE_LINE: f32 = 3.0;
+const BLACK_LINE: f32 = 6.0;
+const CORNER: f32 = 19.0;
+/// Only Linux needs it, where the launcher has no title bar.
+pub const FRAME: f32 = if cfg!(target_os = "linux") { WHITE_LINE + BLACK_LINE } else { 0.0 };
+
 /// How far the ground reaches up, and the speeds of the original's main menu.
 const GROUND: f32 = 90.0;
 const GROUND_SPEED: f32 = 311.58;
@@ -288,6 +296,8 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         const HEIGHT: f32 = 30.0;
+        // The font leaves more room above its letters than below.
+        const RAISE: f32 = 1.5;
         let art = self.art.as_ref();
         let back = art.and_then(|a| a.panel("GJ_button_01", width, HEIGHT));
         let words = art.and_then(|a| a.text("goldFont", label, 0.7, width - 16.0));
@@ -295,7 +305,7 @@ impl Launcher {
             (Some(back), Some(words)) => middle()
                 .relative()
                 .child(div().absolute().top_0().left_0().child(show(back, size)))
-                .child(show(words, size))
+                .child(show(words, size).relative().top(units(-RAISE * size)))
                 .into_any_element(),
             _ => middle()
                 .rounded(units(6.0))
@@ -575,7 +585,7 @@ impl Render for Launcher {
                 cx.notify();
             }
         };
-        div()
+        let inside = div()
             .track_focus(&self.focus)
             .relative()
             .size_full()
@@ -601,12 +611,33 @@ impl Render for Launcher {
             .child(content)
             .when(own_frame, |s| {
                 s.child(
-                    at(4.0, 3.0).child(
+                    at(7.0, 7.0).child(
                         self.sprite_button("close", "Close", "GJ_closeBtn_001", (32.0, "×"), cx)
                             .on_click(|_, window, _| window.remove_window()),
                     ),
                 )
-            })
+            });
+        if FRAME == 0.0 {
+            return inside;
+        }
+        // The black line lies over what's inside, to round its corners too.
+        let line = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(px(CORNER - WHITE_LINE))
+            .border(px(BLACK_LINE))
+            .border_color(rgb(0x000000));
+        let black = div()
+            .relative()
+            .size_full()
+            .p(px(BLACK_LINE))
+            .rounded(px(CORNER - WHITE_LINE))
+            .bg(rgb(0x000000))
+            .child(inside)
+            .child(line);
+        div().size_full().p(px(WHITE_LINE)).rounded(px(CORNER)).bg(rgb(WHITE)).child(black)
     }
 }
 
@@ -687,6 +718,13 @@ mod tests {
     fn long_folders_lose_their_middle() {
         assert_eq!(shorten("/games/gd", 20), "/games/gd");
         assert_eq!(shorten("/abcdefghijklmnopqrstuvwxyz", 13), "/abcd...vwxyz");
+    }
+
+    #[test]
+    fn the_outline_covers_the_square_corners() {
+        // How far a round corner cuts into the square one, along each side.
+        let cut = (CORNER - WHITE_LINE) * (1.0 - 0.5f32.sqrt());
+        assert!(cut < BLACK_LINE);
     }
 
     #[test]

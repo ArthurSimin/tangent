@@ -2,6 +2,16 @@
 
 All versions of Tangent, newest first.
 
+## Unreleased
+
+### Changed
+
+- On Linux, the launcher's window has round corners and a black and white outline, like an icon
+
+### Fixed
+
+- The words on the launcher's wide buttons sit in the middle
+
 ## 1.2.0 (2026-12-29)
 
 ### Added

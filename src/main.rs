@@ -5,7 +5,8 @@ mod install;
 mod ui;
 
 use gpui::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowOptions, px, size,
 };
 
 fn main() {
@@ -17,7 +18,8 @@ fn main() {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(ui::WIDTH), px(ui::HEIGHT)), cx);
+        let size = size(px(ui::WIDTH + 2.0 * ui::FRAME), px(ui::HEIGHT + 2.0 * ui::FRAME));
+        let bounds = Bounds::centered(None, size, cx);
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -29,6 +31,12 @@ fn main() {
                     ..Default::default()
                 }),
                 // On Linux the launcher has its own close button; other systems keep their title bar.
+                window_background: if ui::FRAME > 0.0 {
+                    // Nothing is drawn outside the round corners.
+                    WindowBackgroundAppearance::Transparent
+                } else {
+                    WindowBackgroundAppearance::Opaque
+                },
                 window_decorations: Some(WindowDecorations::Client),
                 ..Default::default()
             },
