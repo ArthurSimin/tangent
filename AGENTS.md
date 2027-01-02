@@ -11,6 +11,9 @@ sound like the original. When something differs, the original is right, even whe
 1. **Never add anything from the game.** No art, music, level data, fonts or save files, not even in tests,
    docs or a pull request. Tangent reads them from the player's own installation while it runs. Test data is
    made up (see `SAMPLE` in `game/src/level.rs`).
+   The one exception is short text that exists only inside the game's `.exe`, such as the shopkeeper's messages in
+   `shop.rs`. Reading it from the program's raw bytes (its hex) would be extremely fragile: a single change to
+   the game could break everything. Anything that is in `Resources` is still read from there.
 2. **Never write to the player's installation, mods or save.** Tangent only reads the game folder. Its own
    files go in its own settings folder.
 3. **Match what the original does, not its code.** Watch it, record it and measure it. Don't decompile it,
