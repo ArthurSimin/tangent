@@ -44,6 +44,7 @@ There are two programs in one Cargo workspace:
 | `menu.rs`, `runner.rs` | The main menu, and the characters that dash across it |
 | `select.rs`, `pause.rs`, `prize.rs` | Level selector, pause menu, results screen |
 | `kit.rs`, `icons.rs`, `profile.rs` | The Icon Kit, drawing icons, the player's choices |
+| `shop.rs` | The shop: what it sells, its keeper and his messages, the gift |
 | `settings.rs` | The options, and the settings, achievements and stats windows |
 | `rewards.rs`, `unlocks.txt` | What is unlocked and how to earn the rest |
 | `ui.rs` | Buttons, popups, easing curves |
@@ -70,7 +71,7 @@ Start the game without the launcher. The folder is the one that contains `Geomet
 | Variable | Use |
 |---|---|
 | `TANGENT_CONFIG_DIR` | Where settings and progress are kept. **Always set this to an empty folder when testing**, so you don't change the player's real progress. |
-| `TANGENT_LEVEL` | Which level `--shot … play`, `pause` and `film` use (1 to 8) |
+| `TANGENT_LEVEL` | Which level `--shot … play`, `pause` and `film` use (1 to 13) |
 | `TANGENT_TRACE` | A file where `--shot … play` logs every step: step, x, y, rotation, camera x and y, coins |
 
 ## Where to get information
@@ -120,7 +121,7 @@ GAME="/path/to/Geometry Dash"
 
 `inputs.txt` holds step numbers separated by spaces or lines: press, let go, press, and so on. `play` stops at
 the given step and then runs for the given seconds. The other screens are `menu`, `kit`, `popup`, `panel`, `pause`,
-`runner`, `loading` and `film`; `take` in `shot.rs` shows what each one expects.
+`shop`, `runner`, `loading` and `film`; `take` in `shot.rs` shows what each one expects.
 
 Good to know:
 

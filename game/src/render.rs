@@ -82,6 +82,8 @@ pub struct Canvas<'a> {
     /// Everything is shifted up by this much; used where a view is higher than
     /// usual.
     pub lift: f32,
+    /// How far above its place the whole screen is, on top of that.
+    pub raise: f32,
     /// Everything is drawn this much larger, around the given point.
     pub zoom: (f32, f32, f32),
     /// How visible everything is, on top of each thing's own opacity.
@@ -107,7 +109,7 @@ impl Canvas<'_> {
     /// How much higher than usual the view is, in halves: from now on things
     /// go to the bottom with 0, the middle with 1 and the top with 2.
     pub fn stick(&mut self, halves: f32) {
-        self.lift = (self.height - HEIGHT) / 2.0 * halves;
+        self.lift = (self.height - HEIGHT) / 2.0 * halves + self.raise;
     }
 
     /// Where something at `x` is while the view is being mirrored.
@@ -486,6 +488,7 @@ impl Renderer {
             height,
             shift_x: 0.0,
             lift: 0.0,
+            raise: 0.0,
             zoom: (1.0, 0.0, 0.0),
             fade: 1.0,
             clip: None,

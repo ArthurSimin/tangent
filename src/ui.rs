@@ -538,7 +538,7 @@ impl Launcher {
                             .child(self.text("bigFont", "Geometry Dash", 0.5, 300.0))
                             .child(self.path(install, 300.0))
                             .child(self.text("chatFont", &facts, 0.6, 300.0))
-                            .child(self.text("chatFont", "The first eight levels are playable so far.", 0.6, 300.0)),
+                            .child(self.text("chatFont", "The first thirteen levels are playable so far.", 0.6, 300.0)),
                     )
                     .child(
                         self.wide_button("change", "Change folder", 124.0, cx)

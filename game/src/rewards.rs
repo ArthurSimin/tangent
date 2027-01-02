@@ -8,6 +8,7 @@ use crate::{
     profile::{COLORS, KINDS, Kind, Palette, Profile, load_file, save_file},
     render::{Canvas, Look, PLAIN},
     select::{place, stars_and_orbs},
+    shop::price,
     ui::{bounce_out, rgb},
 };
 use std::collections::{HashMap, VecDeque};
@@ -100,16 +101,27 @@ impl Item {
         }
     }
 
+    /// Whether `load` has nothing left to do.
+    pub fn loaded(self, assets: &Assets) -> bool {
+        !matches!(self, Item::Icon(kind, n) if !icons::loaded(assets, kind, n))
+    }
+
     pub fn draw(self, canvas: &mut Canvas, x: f32, y: f32, look: Look) {
+        let grey = Palette { primary: [0.686; 3], secondary: [1.0; 3], glow: None, details: true };
+        self.paint(canvas, x, y, look, &grey);
+    }
+
+    /// Draws it, with icons in the given colours.
+    pub fn paint(self, canvas: &mut Canvas, x: f32, y: f32, look: Look, palette: &Palette) {
         let sprite = match self {
             Item::Icon(kind, n) => {
-                let grey = Palette { primary: [0.686; 3], secondary: [1.0; 3], glow: None };
-                icons::draw(canvas, kind, n, x, y, look, &grey);
+                icons::draw(canvas, kind, n, x, y, look, palette);
                 return;
             }
             Item::Main(n) | Item::Second(n) => {
                 // The first trail's picture is a plain white disc.
-                canvas.sprite("player_special_01_001", x, y, Look { color: COLORS[n], ..look });
+                let color = if palette.details { COLORS[n] } else { look.color };
+                canvas.sprite("player_special_01_001", x, y, Look { color, ..look });
                 return;
             }
             Item::Trail(n) => format!("player_special_{n:02}_001"),
@@ -335,6 +347,10 @@ pub struct Rewards {
     places: HashMap<Item, usize>,
     /// Which parts of the table have been earned.
     open: Vec<bool>,
+    /// What was bought or given, one by one.
+    bought: Vec<Item>,
+    /// The shopkeeper has had enough of the player once.
+    pub thrown_out: bool,
     pub stats: Stats,
     banners: VecDeque<(Item, String)>,
     /// Seconds the first banner has been shown.
@@ -370,6 +386,7 @@ impl Rewards {
             table.iter().enumerate().flat_map(|(i, u)| u.items.iter().map(move |t| (*t, i))).collect();
         let mut stats = Stats::default();
         let mut open = vec![false; table.len()];
+        let (mut bought, mut thrown_out) = (Vec::new(), false);
         for line in text.lines() {
             let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
             let number = rest.trim().parse().unwrap_or(0);
@@ -378,6 +395,14 @@ impl Rewards {
                 "attempts" => stats.attempts = number,
                 "kills" => stats.kills = number,
                 "close" => stats.close_call = number > 0,
+                "thrown" => thrown_out = number > 0,
+                "bought" => {
+                    for item in rest.split(' ').filter_map(Item::parse) {
+                        if !bought.contains(&item) {
+                            bought.push(item);
+                        }
+                    }
+                }
                 "sites" => {
                     for (on, (_, name)) in stats.sites.iter_mut().zip(SITES) {
                         *on = rest.split(' ').any(|w| w == name);
@@ -393,7 +418,7 @@ impl Rewards {
                 _ => {}
             }
         }
-        Self { table, places, open, stats, banners: VecDeque::new(), shown: 0.0 }
+        Self { table, places, open, bought, thrown_out, stats, banners: VecDeque::new(), shown: 0.0 }
     }
 
     fn write(&self) -> String {
@@ -402,9 +427,11 @@ impl Rewards {
         let sites = sites.collect::<Vec<_>>().join(" ");
         let open = self.table.iter().zip(&self.open).filter(|(_, open)| **open);
         let open: Vec<_> = open.filter_map(|(u, _)| Some(u.items.first()?.token())).collect();
+        let bought: Vec<_> = self.bought.iter().map(|item| item.token()).collect();
         format!(
-            "jumps {}\nattempts {}\nkills {}\nclose {}\nsites {sites}\nopen {}\n",
-            s.jumps, s.attempts, s.kills, s.close_call as u8, open.join(" ")
+            "jumps {}\nattempts {}\nkills {}\nclose {}\nsites {sites}\nopen {}\nbought {}\nthrown {}\n",
+            s.jumps, s.attempts, s.kills, s.close_call as u8, open.join(" "), bought.join(" "),
+            self.thrown_out as u8
         )
     }
 
@@ -413,7 +440,27 @@ impl Rewards {
     }
 
     pub fn has(&self, item: Item) -> bool {
-        self.places.get(&item).is_none_or(|&i| self.open[i])
+        self.places.get(&item).is_none_or(|&i| self.open[i]) || self.bought.contains(&item)
+    }
+
+    /// How many of the orbs earned haven't been spent.
+    pub fn orbs(&self, earned: u32) -> u32 {
+        earned.saturating_sub(self.bought.iter().map(|&item| price(item)).sum())
+    }
+
+    /// Returns whether there were enough orbs.
+    pub fn buy(&mut self, item: Item, earned: u32) -> bool {
+        let enough = !self.has(item) && self.orbs(earned) >= price(item);
+        if enough {
+            self.bought.push(item);
+        }
+        enough
+    }
+
+    pub fn give(&mut self, item: Item) {
+        if !self.has(item) {
+            self.bought.push(item);
+        }
     }
 
     pub fn unlock(&self, item: Item) -> Option<&Unlock> {
@@ -656,10 +703,14 @@ mod tests {
         rewards.stats = Stats { jumps: 5, attempts: 6, kills: 1, close_call: true, ..Stats::default() };
         rewards.visit("https://www.facebook.com/geometrydash");
         assert!(!rewards.earn(&Default::default()).is_empty());
+        assert!(rewards.buy(Item::Icon(Kind::Cube, 79), 600) && !rewards.buy(Item::Icon(Kind::Cube, 77), 600));
+        rewards.thrown_out = true;
         let again = Rewards::parse(&rewards.write());
         assert_eq!((again.stats, &again.open), (rewards.stats, &rewards.open));
+        assert_eq!((&again.bought, again.thrown_out), (&rewards.bought, true));
+        assert_eq!(again.orbs(600), 100);
         // Odd files are harmless.
-        Rewards::parse("open z9 c c99999\njumps x\n\nsites");
+        Rewards::parse("open z9 c c99999\njumps x\n\nsites\nbought ? c79 c79\nthrown");
     }
 
     #[test]

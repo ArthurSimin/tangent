@@ -260,6 +260,7 @@ impl Profile {
             primary: COLORS[self.primary],
             secondary: COLORS[self.secondary],
             glow: self.glowing.then_some(COLORS[self.glow]),
+            details: true,
         }
     }
 
@@ -278,6 +279,8 @@ pub struct Palette {
     pub primary: [f32; 3],
     pub secondary: [f32; 3],
     pub glow: Option<[f32; 3]>,
+    /// Everything besides the main colour is drawn too.
+    pub details: bool,
 }
 
 #[cfg(test)]

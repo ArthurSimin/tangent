@@ -18,6 +18,7 @@ mod runner;
 mod scenery;
 mod select;
 mod settings;
+mod shop;
 mod shot;
 mod ui;
 
@@ -28,10 +29,11 @@ use menu::Menu;
 use play::{LEVELS, Play};
 use profile::Profile;
 use render::{Canvas, Renderer, view};
-use rewards::{Item, Rewards};
+use rewards::{Item, Rewards, earned, load_results};
 use runner::Runner;
 use select::Select;
 use settings::{Opt, Options, Panel, Window as Page};
+use shop::{Cue, Shop};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -62,14 +64,17 @@ fn resources(game: &Path) -> Option<PathBuf> {
     .find(|p| p.join("GJ_GameSheet03-uhd.plist").is_file())
 }
 
-const SHEETS: [&str; 7] = [
+const SHEETS: [&str; 8] = [
     "GJ_LaunchSheet", "GJ_GameSheet02", "GJ_GameSheet03", "GJ_GameSheet04", "GJ_GameSheet", "GJ_GameSheetGlow",
-    "GJ_ShopSheet",
+    "GJ_ShopSheet", "GJ_ShopSheet01",
 ];
-const PICTURES: [&str; 19] = [
+const PICTURES: [&str; 32] = [
     "game_bg_01_001", "groundSquare_01_001", "square02b_001", "GJ_progressBar_001", "smallDot", "square01_001",
     "square04_001", "GJ_square01", "GJ_square05", "GJ_button_01", "GJ_button_04", "slidergroove", "sliderBar",
     "sliderBar2", "slidergroove_02", "GJ_button_02", "GJ_button_05", "sliderthumb", "sliderthumbsel",
+    "GJ_square02", "GJ_square04", "GJ_button_06", "dialogIcon_005", "dialogIcon_006", "dialogIcon_029",
+    "dialogIcon_030", "dialogIcon_031", "dialogIcon_032", "dialogIcon_033", "dialogIcon_034", "dialogIcon_035",
+    "dialogIcon_036",
 ];
 
 /// Reads everything the screens share, a part at a time.
@@ -122,6 +127,7 @@ enum Scene {
     Select,
     Play,
     Kit,
+    Shop,
 }
 
 struct Game {
@@ -130,6 +136,7 @@ struct Game {
     select: Select,
     play: Option<Play>,
     kit: Option<Kit>,
+    shop: Option<Shop>,
     profile: Profile,
     rewards: Rewards,
     /// The settings, achievements or stats, in front of the menu or a level.
@@ -141,6 +148,8 @@ struct Game {
     scene: Scene,
     /// The scene being faded to, and seconds since the fade began.
     fade: Option<(Scene, f32)>,
+    /// Seconds each half of it takes.
+    fade_time: f32,
     /// Pictures drawn in the last half second, and how long ago it began.
     frames: (u32, f32),
     fps: u32,
@@ -172,6 +181,7 @@ impl Game {
             select: Select::new(size, 0),
             play: None,
             kit: None,
+            shop: None,
             panel: None,
             popup: (!profile.accepted).then(|| Popup::notice(size)),
             profile,
@@ -180,6 +190,7 @@ impl Game {
             audio,
             scene: Scene::Menu,
             fade: None,
+            fade_time: FADE,
             frames: (0, 0.0),
             fps: 0,
             shape,
@@ -219,6 +230,9 @@ impl Game {
         if let Some(kit) = &mut self.kit {
             kit.resize(view(shape));
         }
+        if let Some(shop) = &mut self.shop {
+            shop.resize(view(shape));
+        }
         if let Some(panel) = &mut self.panel {
             panel.resize(view(shape), &self.profile);
         }
@@ -240,12 +254,13 @@ impl Game {
     fn update(&mut self, dt: f32) {
         if let Some((next, since)) = &mut self.fade {
             *since += dt;
-            let (next, middle, over) = (*next, *since >= FADE, *since >= FADE * 2.0);
+            let half = self.fade_time;
+            let (next, middle, over) = (*next, *since >= half, *since >= half * 2.0);
             if middle && self.scene != next {
                 self.enter(next);
             }
             if over {
-                self.fade = None;
+                (self.fade, self.fade_time) = (None, FADE);
             }
         }
         if let Some(popup) = &mut self.popup {
@@ -272,6 +287,17 @@ impl Game {
                 if let Some(kit) = &mut self.kit {
                     kit.update(&mut self.assets, dt);
                 }
+                // On its way out.
+                if let Some(shop) = &mut self.shop {
+                    shop.update(&mut self.assets, dt);
+                }
+                self.shop = self.shop.take().filter(|shop| !shop.gone());
+            }
+            Scene::Shop => {
+                if let Some(shop) = &mut self.shop {
+                    shop.update(&mut self.assets, dt);
+                }
+                self.follow_cues();
             }
             Scene::Menu => {
                 self.menu.update(dt, view(self.shape).0);
@@ -285,6 +311,21 @@ impl Game {
                     play.update(&self.assets, dt, self.audio.as_mut());
                 }
                 self.collect_news();
+            }
+        }
+    }
+
+    /// Plays what the shop asks for.
+    fn follow_cues(&mut self) {
+        let cues = self.shop.as_mut().map(|shop| std::mem::take(&mut shop.cues)).unwrap_or_default();
+        for cue in cues {
+            match (cue, &mut self.audio) {
+                (Cue::Sound(file, volume), Some(audio)) => {
+                    audio.play_sound_at(self.assets.dir(), file, volume);
+                }
+                (Cue::Music(Some(file)), _) => self.music(file, 0.0),
+                (Cue::Music(None), Some(audio)) => audio.stop_menu(),
+                _ => {}
             }
         }
     }
@@ -315,9 +356,16 @@ impl Game {
 
     /// Switches scenes while the screen is black.
     fn enter(&mut self, scene: Scene) {
-        if let Some(kit) = self.kit.take() {
+        // The shop comes down in front of the Icon Kit.
+        if scene != Scene::Shop
+            && let Some(kit) = self.kit.take()
+        {
             self.profile = kit.profile;
         }
+        self.shop = (scene == Scene::Shop).then(|| {
+            let [.., orbs] = earned(&load_results());
+            Shop::new(&self.assets, view(self.shape), orbs, seed())
+        });
         if scene == Scene::Kit {
             if !self.profile.visited {
                 self.profile.visited = true;
@@ -350,6 +398,8 @@ impl Game {
         // Both start over every time, except when leaving a level.
         if scene == Scene::Menu {
             self.menu.restart();
+            // It may have been silent since the shop.
+            self.menu_music();
         } else if scene == Scene::Select && self.scene == Scene::Menu {
             self.select = Select::new(view(self.shape), 0);
         }
@@ -357,6 +407,10 @@ impl Game {
     }
 
     fn menu_music(&mut self) {
+        self.music("menuLoop.mp3", 1.0);
+    }
+
+    fn music(&mut self, file: &'static str, fade: f32) {
         if !self.profile.options.on(Opt::MenuMusic) {
             if let Some(audio) = &mut self.audio {
                 audio.stop_song();
@@ -365,7 +419,7 @@ impl Game {
             return;
         }
         if let Some(audio) = &mut self.audio
-            && let Err(e) = audio.menu_music(self.assets.dir())
+            && let Err(e) = audio.menu_music(self.assets.dir(), file, fade)
         {
             eprintln!("Playing without music: {e}");
         }
@@ -409,6 +463,7 @@ impl Game {
 
     /// Returns true when the game should close.
     fn act(&mut self, action: Action) -> bool {
+        let still = self.fade.is_none();
         let mut go = |scene| {
             if self.fade.is_none() {
                 self.fade = Some((scene, 0.0));
@@ -440,7 +495,27 @@ impl Game {
                     self.popup = Some(Popup::unlock(view(self.shape), item, unlock));
                 }
             }
+            Action::OpenKit if self.scene == Scene::Shop => {
+                if still && let Some(mut shop) = self.shop.take() {
+                    self.enter(Scene::Kit);
+                    self.menu_music();
+                    shop.leave();
+                    self.shop = Some(shop);
+                }
+            }
             Action::OpenKit => go(Scene::Kit),
+            Action::OpenShop if still => self.enter(Scene::Shop),
+            Action::OpenShop | Action::Shop(_) => {}
+            Action::SaveRewards => {
+                self.rewards.save();
+                if let Some(shop) = &mut self.shop {
+                    shop.show_gift_if_new(&mut self.assets);
+                }
+            }
+            Action::ThrowOut => {
+                go(Scene::Kit);
+                self.fade_time = 0.5;
+            }
             Action::SaveProfile => {
                 if let Some(kit) = &self.kit {
                     self.profile = kit.profile.clone();
@@ -572,6 +647,11 @@ impl Game {
                     kit.buttons.drag(&self.assets, x, y);
                 }
             }
+            Scene::Shop => {
+                if let Some(shop) = &mut self.shop {
+                    shop.drag(&self.assets, x, y);
+                }
+            }
             Scene::Menu => self.menu.buttons.drag(&self.assets, x, y),
             Scene::Select => self.select.pointer(&self.assets, x, y),
             Scene::Play => {
@@ -626,6 +706,7 @@ impl Game {
         }
         let action = match (self.scene, down) {
             (_, true) if self.fade.is_some() => Action::Nothing,
+            (Scene::Kit, _) if self.shop.is_some() => Action::Nothing,
             (Scene::Menu, true) => {
                 if !self.menu.buttons.press(&self.assets, x, y) && self.menu.press_runner(x, y) {
                     if let Some(audio) = &self.audio {
@@ -648,6 +729,14 @@ impl Game {
                     Action::Nothing
                 }
                 Some(kit) => kit.release(x, y, &self.rewards),
+                None => Action::Nothing,
+            },
+            (Scene::Shop, _) => match &mut self.shop {
+                Some(shop) if down => {
+                    shop.press(&self.assets, x, y);
+                    Action::Nothing
+                }
+                Some(shop) => shop.release(&self.profile.name, &mut self.rewards),
                 None => Action::Nothing,
             },
             (Scene::Play, _) => match &mut self.play {
@@ -746,6 +835,7 @@ impl Game {
         }
         let action = match (self.scene, key) {
             (Scene::Menu, KeyCode::Escape) => Action::AskQuit,
+            (Scene::Kit, _) if self.shop.is_some() => Action::Nothing,
             (Scene::Kit, KeyCode::Escape) => {
                 let closed = self.kit.as_mut().is_some_and(Kit::back);
                 if closed { Action::Nothing } else { Action::OpenMenu }
@@ -757,6 +847,12 @@ impl Game {
                 }
                 Action::Nothing
             }
+            (Scene::Shop, _) if self.fade.is_some() => Action::Nothing,
+            (Scene::Shop, _) => match (&mut self.shop, key) {
+                (Some(shop), KeyCode::Escape) => shop.back(&mut self.rewards),
+                (Some(shop), KeyCode::Space | KeyCode::Enter) => shop.tap(&mut self.rewards),
+                _ => Action::Nothing,
+            },
             (Scene::Menu, KeyCode::Space | KeyCode::Enter) => Action::OpenLevels,
             (Scene::Select, KeyCode::Escape) => Action::OpenMenu,
             (Scene::Select, KeyCode::Space | KeyCode::Enter) => self.select.play(),
@@ -783,6 +879,17 @@ impl Game {
                 if let Some(kit) = screens.kit {
                     kit.draw(canvas, screens.rewards);
                 }
+                if let Some(shop) = screens.shop {
+                    shop.draw(canvas, screens.rewards);
+                }
+            }
+            Scene::Shop => {
+                if let (Some(kit), Some(shop)) = (screens.kit, screens.shop) {
+                    if shop.arriving() {
+                        kit.draw(canvas, screens.rewards);
+                    }
+                    shop.draw(canvas, screens.rewards);
+                }
             }
         }
         if let Some(panel) = screens.panel {
@@ -793,7 +900,7 @@ impl Game {
         }
         screens.rewards.draw(canvas);
         if let Some(since) = screens.fade {
-            canvas.fill([0.0; 3], 1.0 - ((since - FADE).abs() / FADE).min(1.0));
+            canvas.fill([0.0; 3], 1.0 - ((since - screens.fade_time).abs() / screens.fade_time).min(1.0));
         }
         if let Some(fps) = screens.fps {
             let text = format!("FPS: {fps}");
@@ -811,14 +918,21 @@ struct Screens<'a> {
     select: &'a Select,
     play: Option<&'a Play>,
     kit: Option<&'a Kit>,
+    shop: Option<&'a Shop>,
     panel: Option<&'a Panel>,
     popup: Option<&'a Popup>,
     fps: Option<u32>,
     rewards: &'a Rewards,
     scene: Scene,
     fade: Option<f32>,
+    fade_time: f32,
     /// How much has been read, 0 to 1, while the pictures are read again.
     loading: Option<f32>,
+}
+
+/// Something different every time.
+fn seed() -> u32 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos() / 1000)
 }
 
 /// Opens a page in the player's own browser.
@@ -896,7 +1010,10 @@ impl Mode {
             return;
         }
         window.set_decorations(true);
-        let alone = monitor.filter(|_| self == Self::Fullscreen && !wayland).and_then(|monitor| {
+        // On Windows, a window that has the screen to itself can no longer be
+        // drawn to, which closed the game. Filling the screen looks the same.
+        let alone = self == Self::Fullscreen && !wayland && !cfg!(target_os = "windows");
+        let alone = monitor.filter(|_| alone).and_then(|monitor| {
             let rate = monitor.refresh_rate_millihertz();
             let modes = monitor.video_modes().filter(|m| m.size() == monitor.size());
             modes.max_by_key(|m| (Some(m.refresh_rate_millihertz()) == rate, m.bit_depth()))
@@ -1046,19 +1163,22 @@ impl App {
         let target = frame.texture.create_view(&Default::default());
         let size = self.game.view();
         let Game {
-            assets, menu, select, play, kit, panel, popup, rewards, scene, fade, profile, fps, loading, ..
+            assets, menu, select, play, kit, shop, panel, popup, rewards, scene, fade, fade_time, profile, fps,
+            loading, ..
         } = &mut self.game;
         let screens = Screens {
             menu,
             select,
             play: play.as_ref(),
             kit: kit.as_ref(),
+            shop: shop.as_ref(),
             panel: panel.as_ref(),
             popup: popup.as_ref(),
             fps: profile.options.on(Opt::ShowFps).then_some(*fps),
             rewards,
             scene: *scene,
             fade: fade.map(|f| f.1),
+            fade_time: *fade_time,
             loading: loading.as_ref().map(|l| l.done as f32 / Loading::PARTS as f32),
         };
         view.renderer.draw(&target, assets, size, |canvas| {
@@ -1195,8 +1315,7 @@ fn run() -> Result<(), String> {
     }
 
     let audio = Audio::open().map_err(|e| eprintln!("Playing without sound: {e}")).ok();
-    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos() / 1000);
-    let mut game = Game::new(assets, seed, audio);
+    let mut game = Game::new(assets, seed(), audio);
     game.menu_music();
     let mut app = App {
         shown: Shown::wanted(&game),

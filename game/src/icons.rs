@@ -10,6 +10,8 @@ use crate::{
 /// One piece of a robot or spider at rest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
+    /// Its whole picture, for what comes in only one kind.
+    pub texture: String,
     /// Which of the icon's pieces it is, such as `01`.
     pub part: String,
     pub x: f32,
@@ -49,7 +51,8 @@ pub fn read_pose(root: &plist::Dictionary, pose: &str) -> Option<Vec<Piece>> {
     for sprite in sprites.values().filter_map(|s| s.as_dictionary()) {
         let text = |key: &str| sprite.get(key).and_then(|v| v.as_string());
         // Named like robot_01_03_001.png; the third number is the piece.
-        let part = text("texture")?.split('_').nth(2)?.to_owned();
+        let texture = text("texture")?.trim_end_matches(".png").to_owned();
+        let part = texture.split('_').nth(2)?.to_owned();
         let position = numbers(sprite.get("position")?)?;
         let scale = numbers(sprite.get("scale")?)?;
         let flip = numbers(sprite.get("flipped")?)?;
@@ -59,6 +62,7 @@ pub fn read_pose(root: &plist::Dictionary, pose: &str) -> Option<Vec<Piece>> {
         let side = |scale: f32, flipped: f32| if flipped != 0.0 { -scale } else { scale };
         let layer: i32 = text("zValue")?.parse().ok()?;
         let piece = Piece {
+            texture,
             part,
             x: *x,
             y: *y,
@@ -117,10 +121,10 @@ pub fn draw_moving(
     let (sin, cos) = (-look.rotation.to_radians()).sin_cos();
     let layers = [
         ("_glow_001", palette.glow),
-        ("_3_001", Some([1.0; 3])),
-        ("_2_001", Some(palette.secondary)),
+        ("_3_001", palette.details.then_some([1.0; 3])),
+        ("_2_001", palette.details.then_some(palette.secondary)),
         ("_001", Some(palette.primary)),
-        ("_extra_001", Some([1.0; 3])),
+        ("_extra_001", palette.details.then_some([1.0; 3])),
     ];
     if !matches!(kind, Kind::Robot | Kind::Spider) {
         for (layer, color) in layers {

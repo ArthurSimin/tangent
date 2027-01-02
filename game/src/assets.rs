@@ -4,6 +4,7 @@
 use crate::{
     icons::{Piece, read_animations, read_pose},
     profile::Kind,
+    shop::MOVES,
 };
 use std::{collections::HashMap, fs, path::PathBuf};
 
@@ -78,6 +79,8 @@ pub struct Assets {
     fonts: HashMap<&'static str, Font>,
     /// How robots and spiders stand, and the steps of their gaits.
     poses: [(Vec<Piece>, [Vec<Vec<Piece>>; 4]); 2],
+    /// The steps of each of the shopkeeper's `MOVES`.
+    keeper: [Vec<Vec<Piece>>; MOVES.len()],
     /// Images loaded since the renderer last collected them, in id order.
     pub pending: Vec<Image>,
     next_id: TextureId,
@@ -97,6 +100,7 @@ impl Assets {
             frames: HashMap::new(),
             fonts: HashMap::new(),
             poses: Default::default(),
+            keeper: Default::default(),
             pending: Vec::new(),
             next_id: 0,
         }
@@ -214,7 +218,22 @@ impl Assets {
             };
             *slot = (rest, gaits.map(steps));
         }
+        let path = self.dir.join("GJShopKeeper_AnimDesc.plist");
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+        let file = read_animations(&text).unwrap_or_default();
+        self.keeper = MOVES.map(|(name, ..)| {
+            let step = |i| read_pose(&file, &format!("GJShopKeeper_{name}_{i:03}.png"));
+            (1..).map_while(step).collect()
+        });
         Ok(())
+    }
+
+    /// The shopkeeper, some time into one of his `MOVES`.
+    pub fn keeper(&self, movement: usize, since: f32) -> &[Piece] {
+        let steps = &self.keeper[movement];
+        let step = (since / MOVES[movement].1) as usize;
+        steps.get(step.min(steps.len().saturating_sub(1))).map_or(&[], Vec::as_slice)
     }
 
     /// Standing, or some time into running at one of the four speeds.

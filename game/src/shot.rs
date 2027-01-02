@@ -15,6 +15,7 @@ use crate::{
     rewards::Rewards,
     select::Select,
     settings::{Panel, Window},
+    shop::Shop,
     runner::Runner,
     ui::{Action, Popup},
 };
@@ -102,6 +103,41 @@ pub fn take(mut assets: Assets, options: &[String]) -> Result<(), String> {
                     popup.draw(canvas);
                 }
             });
+        }
+        // Orbs to spend, then taps at points of the picture, `wait` followed by
+        // seconds, or `poke` with how often to tap the keeper and read on.
+        ("shop", [orbs, steps @ ..]) => {
+            let mut rewards = rewards;
+            let mut shop = Shop::new(&assets, shown, parse(orbs)? as u32, 7);
+            let unit = shown.1 / h as f32;
+            let wait = |shop: &mut Shop, assets: &mut Assets, seconds: f32| {
+                (0..(seconds * 60.0).round() as u32).for_each(|_| shop.update(assets, 1.0 / 60.0));
+            };
+            wait(&mut shop, &mut assets, 2.0);
+            for step in steps {
+                let (first, second) = step.split_once([',', ':']).ok_or(USAGE)?;
+                if first == "wait" {
+                    wait(&mut shop, &mut assets, parse(second)?);
+                    continue;
+                }
+                let (times, x, y) = if first == "poke" {
+                    (parse(second)? as u32, shown.0 / 2.0 + 100.0, 220.0)
+                } else {
+                    (1, parse(first)? * unit, shown.1 - parse(second)? * unit)
+                };
+                for _ in 0..times {
+                    shop.press(&assets, x, y);
+                    let action = shop.release(&profile.name, &mut rewards);
+                    shop.show_gift_if_new(&mut assets);
+                    if times > 1 {
+                        wait(&mut shop, &mut assets, 1.1);
+                    }
+                    if action != Action::Nothing {
+                        println!("{action:?}");
+                    }
+                }
+            }
+            renderer.draw(&view, &mut assets, shown, |canvas| shop.draw(canvas, &rewards));
         }
         // One of the windows over the menu, and how many times to turn its page.
         ("loading", [part]) => {
