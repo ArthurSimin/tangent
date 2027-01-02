@@ -103,7 +103,8 @@ programs in the same folder.
 - **Linux** (`linux-x86_64.tar.gz`): run `./tangent`
 - **Windows** (`windows-x86_64.zip`): open `tangent.exe`. Windows may warn you because the program isn't
   signed.
-- **macOS**: there's no download for this version, so [build it yourself](#macos).
+- **macOS** (`macos-universal.tar.gz`, Apple and Intel): run `./tangent` in Terminal. The program isn't signed
+  either, so you may have to allow it under System Settings, Privacy & Security.
 
 > [!WARNING]
 > Mac downloads are sometimes missing. They're built on GitHub's Mac machines, and when none are free, GitHub
