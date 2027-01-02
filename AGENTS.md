@@ -19,7 +19,15 @@ sound like the original. When something differs, the original is right, even whe
 3. **Match what the original does, not its code.** Watch it, record it and measure it. Don't decompile it,
    and don't paste or translate decompiled code, including code from modding projects.
 4. **Compare with the game as it comes**, without Geode or other mods, so nobody's mod gets copied by mistake.
-5. **Stay off RobTop's servers.** Tangent has no online features, and tests don't need any.
+5. **Be careful with RobTop's servers.** Tangent doesn't use them yet; online levels are planned for 1.4. His terms
+   don't allow other programs to, so it is a risk we keep small:
+   - Only search for and download levels. No logins, uploads, likes, comments or leaderboards.
+   - Off until the player turns it on, after a warning about the terms and that they could be IP-banned, also in
+     the original game.
+   - Few requests, only when the player asks for something. Keep what was downloaded instead of asking again.
+   - If the servers refuse, stop and say so. Never work around a block or a ban.
+   - Keep it easy to remove: if RobTop asks us to take it down, we do so immediately.
+   - Tests never contact the servers. Use made-up answers.
 6. **Don't guess silently.** If you couldn't measure something, say so in your summary or pull request.
 
 If you don't have the game, you can still build, run the tests and work on anything they cover. Say that you

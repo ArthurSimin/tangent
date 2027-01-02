@@ -9,6 +9,11 @@ What's next for Tangent.
 5. [ ] Add an AI MCP
 6. [ ] Add every main level (13 of 22 so far)
 
+## For 1.4
+
+- [ ] Add all levels up to Theory of Everything 2
+- [ ] Add online levels support. Make sure it can at least play ReTray and The Nightmare.
+
 Every new goal is either an idea from me (Arthur) or one from the community!
 
 Have an idea? [Open an issue](https://github.com/ArthurSimin/tangent/issues/new).
