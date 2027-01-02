@@ -287,6 +287,11 @@ impl Game {
                 if let Some(kit) = &mut self.kit {
                     kit.update(&mut self.assets, dt);
                 }
+                // On its way out.
+                if let Some(shop) = &mut self.shop {
+                    shop.update(&mut self.assets, dt);
+                }
+                self.shop = self.shop.take().filter(|shop| !shop.gone());
             }
             Scene::Shop => {
                 if let Some(shop) = &mut self.shop {
@@ -490,12 +495,15 @@ impl Game {
                     self.popup = Some(Popup::unlock(view(self.shape), item, unlock));
                 }
             }
-            Action::OpenKit => {
-                go(Scene::Kit);
-                if self.scene == Scene::Shop {
+            Action::OpenKit if self.scene == Scene::Shop => {
+                if still && let Some(mut shop) = self.shop.take() {
+                    self.enter(Scene::Kit);
                     self.menu_music();
+                    shop.leave();
+                    self.shop = Some(shop);
                 }
             }
+            Action::OpenKit => go(Scene::Kit),
             Action::OpenShop if still => self.enter(Scene::Shop),
             Action::OpenShop | Action::Shop(_) => {}
             Action::SaveRewards => {
@@ -698,6 +706,7 @@ impl Game {
         }
         let action = match (self.scene, down) {
             (_, true) if self.fade.is_some() => Action::Nothing,
+            (Scene::Kit, _) if self.shop.is_some() => Action::Nothing,
             (Scene::Menu, true) => {
                 if !self.menu.buttons.press(&self.assets, x, y) && self.menu.press_runner(x, y) {
                     if let Some(audio) = &self.audio {
@@ -826,6 +835,7 @@ impl Game {
         }
         let action = match (self.scene, key) {
             (Scene::Menu, KeyCode::Escape) => Action::AskQuit,
+            (Scene::Kit, _) if self.shop.is_some() => Action::Nothing,
             (Scene::Kit, KeyCode::Escape) => {
                 let closed = self.kit.as_mut().is_some_and(Kit::back);
                 if closed { Action::Nothing } else { Action::OpenMenu }
@@ -841,8 +851,6 @@ impl Game {
             (Scene::Shop, _) => match (&mut self.shop, key) {
                 (Some(shop), KeyCode::Escape) => shop.back(&mut self.rewards),
                 (Some(shop), KeyCode::Space | KeyCode::Enter) => shop.tap(&mut self.rewards),
-                (Some(shop), KeyCode::ArrowLeft | KeyCode::KeyA) => shop.turn(-1),
-                (Some(shop), KeyCode::ArrowRight | KeyCode::KeyD) => shop.turn(1),
                 _ => Action::Nothing,
             },
             (Scene::Menu, KeyCode::Space | KeyCode::Enter) => Action::OpenLevels,
@@ -870,6 +878,9 @@ impl Game {
             Scene::Kit => {
                 if let Some(kit) = screens.kit {
                     kit.draw(canvas, screens.rewards);
+                }
+                if let Some(shop) = screens.shop {
+                    shop.draw(canvas, screens.rewards);
                 }
             }
             Scene::Shop => {

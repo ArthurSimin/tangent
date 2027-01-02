@@ -36,13 +36,23 @@ pub fn price(item: Item) -> u32 {
     GOODS.iter().find(|g| g.0 == item).map_or(0, |g| g.1)
 }
 
-/// How long the shop takes to come down over the Icon Kit.
+/// How long the shop takes to drop in front of the Icon Kit, and to lift off it.
 const ARRIVE: f32 = 0.5;
-const TURN_TIME: f32 = 1.0;
-const TURN_PERIOD: f32 = 0.48;
+const LEAVE: f32 = 0.3;
+/// A page turned with an arrow, and one let go after a swipe.
+const TURN_TIME: f32 = 0.576;
+const SWIPE_TIME: f32 = 0.288;
+const TURN_PERIOD: f32 = 0.5;
+/// How far a press moves before it swipes, and a swipe before it turns the page.
+const SWIPE_START: f32 = 40.0;
+const SWIPE_FAR: f32 = 25.0;
+/// The dots look at the page this often.
+const DOT_TIME: f32 = 0.1;
 /// Windows grow like this.
 const OPEN: f32 = 0.5;
-const COUNT_TIME: f32 = 0.4;
+/// The orbs go down a tenth at a time, this many times a second.
+const COUNT_RATE: f32 = 30.0;
+const COUNT_WAIT: f32 = 1.0 / 60.0;
 
 const WHITE: [f32; 3] = [1.0; 3];
 const GREEN: [f32; 3] = rgb(64, 227, 72);
@@ -467,6 +477,15 @@ impl Gift {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Swipe {
+    Nothing,
+    /// Where the press began.
+    Pressed(f32),
+    /// Where the swipe began, and the position of the pages then.
+    Moving(f32, f32),
+}
+
 pub struct Shop {
     buttons: Buttons,
     view: View,
@@ -479,6 +498,12 @@ pub struct Shop {
     from: f32,
     page: i32,
     turned: f32,
+    turn_time: f32,
+    swipe: Swipe,
+    /// The page whose dot is lit, and since when.
+    dot: (i32, f32),
+    /// Seconds since it began to leave.
+    leaving: Option<f32>,
     /// What the keeper is doing, and for how long.
     moving: (usize, f32),
     mood: Mood,
@@ -508,11 +533,15 @@ impl Shop {
             view,
             time: 0.0,
             earned,
-            counted: (0, COUNT_TIME),
+            counted: (0, 1.0),
             position: 0.0,
             from: 0.0,
             page: 0,
             turned: TURN_TIME,
+            turn_time: TURN_TIME,
+            swipe: Swipe::Nothing,
+            dot: (0, 0.0),
+            leaving: None,
             moving: (0, 0.0),
             mood: Mood::default(),
             refused: 0,
@@ -561,13 +590,37 @@ impl Shop {
         self.time < ARRIVE
     }
 
+    /// Lifts it off the Icon Kit.
+    pub fn leave(&mut self) {
+        self.leaving = Some(0.0);
+    }
+
+    pub fn gone(&self) -> bool {
+        self.leaving.is_some_and(|t| t >= LEAVE)
+    }
+
+    /// How far up it is, as a part of the screen's height.
+    fn raised(&self) -> f32 {
+        match self.leaving {
+            Some(t) => (t / LEAVE).powi(2),
+            None => 1.0 - bounce_out(self.time / ARRIVE),
+        }
+    }
+
     pub fn update(&mut self, assets: &mut Assets, dt: f32) {
         self.time += dt;
+        self.leaving = self.leaving.map(|t| t + dt);
         self.buttons.update(dt);
         self.counted.1 += dt;
         self.turned += dt;
-        let turned = elastic_out(self.turned / TURN_TIME, TURN_PERIOD);
-        self.position = self.from + (self.page as f32 - self.from) * turned;
+        if !matches!(self.swipe, Swipe::Moving(..)) {
+            let turned = elastic_out(self.turned / self.turn_time, TURN_PERIOD);
+            self.position = self.from + (self.page as f32 - self.from) * turned;
+        }
+        self.dot.1 += dt;
+        if self.dot.1 >= DOT_TIME {
+            self.dot = (self.position.round() as i32, self.dot.1 % DOT_TIME);
+        }
         self.moving.1 += dt;
         if self.moving.1 >= MOVES[self.moving.0].2 {
             self.moving = (self.next_move(), 0.0);
@@ -608,16 +661,21 @@ impl Shop {
         0
     }
 
-    pub fn turn(&mut self, by: i32) -> Action {
-        if self.talk.is_none() && self.offer.is_none() && self.gift.is_none() {
-            self.page += by;
-            (self.from, self.turned) = (self.position, 0.0);
-        }
-        Action::Nothing
+    fn turn(&mut self, by: i32, time: f32) {
+        self.page += by;
+        (self.from, self.turned, self.turn_time) = (self.position, 0.0, time);
     }
 
     pub fn drag(&mut self, assets: &Assets, x: f32, y: f32) {
-        self.front().drag(assets, x, y);
+        match self.swipe {
+            Swipe::Pressed(from) if (x - from).abs() >= SWIPE_START => {
+                // Whatever was pressed isn't any more.
+                self.buttons.cancel();
+                self.swipe = Swipe::Moving(x, self.position);
+            }
+            Swipe::Moving(from, position) => self.position = position - (x - from) / self.view.0,
+            _ => self.front().drag(assets, x, y),
+        }
     }
 
     fn front(&mut self) -> &mut Buttons {
@@ -630,11 +688,20 @@ impl Shop {
 
     pub fn press(&mut self, assets: &Assets, x: f32, y: f32) {
         if self.talk.is_none() && !self.arriving() {
+            if self.offer.is_none() && self.gift.is_none() {
+                self.swipe = Swipe::Pressed(x);
+            }
             self.front().press(assets, x, y);
         }
     }
 
     pub fn release(&mut self, player: &str, rewards: &mut Rewards) -> Action {
+        if let Swipe::Moving(_, position) = std::mem::replace(&mut self.swipe, Swipe::Nothing) {
+            let moved = self.position - position;
+            let far = moved.abs() * self.view.0 >= SWIPE_FAR;
+            self.turn(if far { moved.signum() as i32 } else { 0 }, SWIPE_TIME);
+            return Action::Nothing;
+        }
         if self.talk.is_some() {
             return self.tap(rewards);
         }
@@ -643,7 +710,7 @@ impl Shop {
             action => return action,
         };
         match spot {
-            Spot::Page(by) => return self.turn(by),
+            Spot::Page(by) => self.turn(by, TURN_TIME),
             Spot::Keeper => return self.poke(player, rewards),
             Spot::Good(i) => self.ask(i, rewards),
             Spot::Cancel => self.offer = None,
@@ -656,6 +723,9 @@ impl Shop {
 
     /// The Escape key.
     pub fn back(&mut self, rewards: &mut Rewards) -> Action {
+        if self.arriving() {
+            return Action::Nothing;
+        }
         if self.talk.is_some() {
             return self.tap(rewards);
         }
@@ -771,8 +841,7 @@ impl Shop {
     }
 
     pub fn draw(&self, canvas: &mut Canvas, rewards: &Rewards) {
-        // Comes in from the top, slowing down.
-        canvas.raise = canvas.height * (1.0 - (self.time / ARRIVE).min(1.0).sqrt());
+        canvas.raise = canvas.height * self.raised();
         canvas.stick(0.0);
         let (width, mid) = (canvas.width, canvas.width / 2.0);
         canvas.stretch("shopBG_001", -2.5, -2.5, width + 5.0, canvas.height + 5.0, PLAIN);
@@ -796,7 +865,7 @@ impl Shop {
             }
         }
         for i in 0..PAGES {
-            let shade = if i == self.page.rem_euclid(PAGES) { 1.0 } else { 125.0 / 255.0 };
+            let shade = if i == self.dot.0.rem_euclid(PAGES) { 1.0 } else { 125.0 / 255.0 };
             let x = mid - 8.0 * (PAGES - 1) as f32 + 16.0 * i as f32;
             canvas.sprite("smallDot", x, 6.0, Look::tinted([shade; 3]));
         }
@@ -823,8 +892,9 @@ impl Shop {
 
     fn draw_orbs(&self, canvas: &mut Canvas, rewards: &Rewards) {
         let (now, (before, since)) = (rewards.orbs(self.earned), self.counted);
-        let left = (1.0 - since / COUNT_TIME).max(0.0);
-        let shown = now + (before.saturating_sub(now) as f32 * left) as u32;
+        let steps = ((since - COUNT_WAIT).max(0.0) * COUNT_RATE + 0.01) as u32;
+        let spent = before.saturating_sub(now);
+        let shown = if steps > 10 { now } else { now + spent - spent / 10 * steps };
         let text = shown.to_string();
         let half = canvas.assets.text_width("bigFont", &text) * 0.3;
         canvas.text("bigFont", &text, canvas.width - 34.0 - half, 305.0, 0.6, PLAIN);
@@ -859,7 +929,7 @@ impl Shop {
     fn draw_offer(canvas: &mut Canvas, offer: &Offer) {
         let (item, price) = GOODS[offer.good];
         canvas.fill([0.0; 3], (offer.since / 0.14).min(1.0) * 75.0 / 255.0);
-        let grown = elastic_out(offer.since / OPEN, 0.6);
+        let grown = 0.1 + 0.9 * elastic_out(offer.since / OPEN, 0.6);
         canvas.zoom = (grown, canvas.width / 2.0, canvas.height / 2.0);
         canvas.stick(1.0);
         let mid = canvas.width / 2.0;
@@ -903,6 +973,36 @@ mod tests {
         shop.time = 1.0;
         shop.cues.clear();
         (shop, assets)
+    }
+
+    #[test]
+    fn drops_in_bouncing_and_lifts_off() {
+        let (mut shop, _) = shop(0);
+        // Heights measured in the original, in units, at 60 pictures a second.
+        for (frame, height) in [(1, 317.311), (8, 147.911), (12, 28.8), (17, 78.911), (24, 19.2)] {
+            shop.time = frame as f32 / 60.0;
+            assert!((shop.raised() * 320.0 - height).abs() < 0.01, "{frame}: {}", shop.raised() * 320.0);
+        }
+        shop.leaving = Some(9.0 / 60.0);
+        assert!((shop.raised() * 320.0 - 80.0).abs() < 0.01);
+        assert!(!shop.gone());
+    }
+
+    #[test]
+    fn swiping_turns_one_page_and_presses_nothing() {
+        let (mut shop, mut assets) = shop(0);
+        let mut rewards = Rewards::new();
+        // Starts on the first thing for sale, which would bring up a message.
+        for (far, page) in [(64.0, 0), (66.0, 1), (300.0, 2)] {
+            shop.press(&assets, 157.0, 130.5);
+            shop.drag(&assets, 157.0 - 40.0, 130.5);
+            shop.drag(&assets, 157.0 - far, 130.5);
+            assert_eq!(shop.release("", &mut rewards), Action::Nothing);
+            assert!(shop.talk.is_none());
+            assert_eq!(shop.page, page);
+            shop.update(&mut assets, 1.0);
+            assert_eq!(shop.position, page as f32);
+        }
     }
 
     fn tap(shop: &mut Shop, assets: &Assets, rewards: &mut Rewards, x: f32, y: f32) -> Action {
@@ -1005,7 +1105,7 @@ mod tests {
         let (mut shop, assets) = shop(9000);
         let mut rewards = Rewards::new();
         shop.resize((480.0, 384.0));
-        shop.turn(-1);
+        shop.turn(-1, TURN_TIME);
         tap(&mut shop, &assets, &mut rewards, 240.0 - 127.5, 130.5);
         assert_eq!(GOODS[shop.offer.as_ref().unwrap().good].0, Main(93));
         tap(&mut shop, &assets, &mut rewards, 280.5, 87.0 + 32.0);

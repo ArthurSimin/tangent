@@ -535,6 +535,13 @@ impl Buttons {
         }
     }
 
+    /// Lets go without doing anything.
+    pub fn cancel(&mut self) {
+        if let Some(i) = self.active.take() {
+            self.list[i].set_held(false);
+        }
+    }
+
     pub fn release(&mut self) -> Action {
         let Some(i) = self.active.take() else { return Action::Nothing };
         let fire = self.list[i].held;
