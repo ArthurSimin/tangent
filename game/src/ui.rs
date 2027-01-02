@@ -5,6 +5,7 @@ use crate::{
     render::{Canvas, HEIGHT, Look, PLAIN, View},
     rewards::{Item, Unlock, Words},
     settings::{Opt, Window, wrap},
+    shop::Spot,
 };
 
 pub const PRESS_SCALE: f32 = 0.26;
@@ -21,6 +22,13 @@ pub enum Action {
     OpenLevels,
     OpenMenu,
     OpenKit,
+    OpenShop,
+    /// Something in the shop.
+    Shop(Spot),
+    /// Something was bought or given.
+    SaveRewards,
+    /// Out of the shop, by its keeper.
+    ThrowOut,
     PreviousPage,
     NextPage,
     PlayLevel,
@@ -617,11 +625,13 @@ const SHADOW_WIDTH: f32 = 0.7;
 
 /// The scrolling floor: tiles below `top`, dark edges and a bright line.
 pub fn draw_ground(canvas: &mut Canvas, top: f32, scroll: f32, color: [f32; 3]) {
-    ground(canvas, top, scroll, color.map(|c| c * GROUND_SHADE), false);
+    ground(canvas, top, scroll, color.map(|c| c * GROUND_SHADE), [1.0; 3], false);
 }
 
 /// The floor in a level, or with `flip` the same thing as a ceiling.
-pub fn ground(canvas: &mut Canvas, top: f32, scroll: f32, color: [f32; 3], flip: bool) {
+pub fn ground(
+    canvas: &mut Canvas, top: f32, scroll: f32, color: [f32; 3], line: [f32; 3], flip: bool,
+) {
     const TILE: f32 = 128.0;
     let down = if flip { 1.0 } else { -1.0 };
     let mut x = -scroll.rem_euclid(TILE);
@@ -634,7 +644,7 @@ pub fn ground(canvas: &mut Canvas, top: f32, scroll: f32, color: [f32; 3], flip:
     canvas.sprite("groundSquareShadow_001", left, top + down * 64.0, shadow);
     let right = canvas.width - left;
     canvas.sprite("groundSquareShadow_001", right, top + down * 64.0, shadow.flip_x());
-    let line = Look { additive: true, ..Look::scaled(1.0) };
+    let line = Look { additive: true, ..Look::tinted(line) };
     canvas.sprite("floorLine_01_001", canvas.width / 2.0, top, line);
 }
 

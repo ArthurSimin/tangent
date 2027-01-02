@@ -110,7 +110,7 @@ impl Runner {
             kind: Kind::Cube,
             number: 1,
             rider: 1,
-            palette: Palette { primary: [1.0; 3], secondary: [1.0; 3], glow: None },
+            palette: Palette { primary: [1.0; 3], secondary: [1.0; 3], glow: None, details: true },
             gait: 1,
             speed: SPEEDS[1],
             x: 0.0,
@@ -152,7 +152,7 @@ impl Runner {
         let mut color = || COLORS[self.random.below(COLORS.len())];
         let (primary, secondary, glow) = (color(), color(), color());
         let glow = (self.random.below(3) == 0).then_some(glow);
-        self.palette = Palette { primary, secondary, glow };
+        self.palette = Palette { primary, secondary, glow, details: true };
         self.gait = self.random.below(SPEEDS.len());
         self.speed = SPEEDS[self.gait];
         self.x = -50.0;

@@ -103,6 +103,11 @@ impl Emitter {
         self
     }
 
+    pub fn size(mut self, usual: f32, by: f32) -> Self {
+        self.settings.size = (usual, by);
+        self
+    }
+
     pub fn cool(mut self, color: [f32; 3]) -> Self {
         self.end_color = color;
         self

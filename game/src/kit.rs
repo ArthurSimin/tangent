@@ -133,7 +133,7 @@ impl Kit {
         self.buttons.list = vec![
             Button::new("GJ_arrow_03_001", 24.6, 297.6 + up * 2.0, 1.0, Action::OpenMenu),
             Button::new("GJ_shardsBtn_001", 30.0, 240.3 + up * 2.0, 1.0, Action::Locked),
-            Button::new("shopRope_001", width / 2.0 - 133.6, 295.0 + up * 2.0, 1.0, Action::Locked),
+            Button::new("shopRope_001", width / 2.0 - 133.6, 295.0 + up * 2.0, 1.0, Action::OpenShop),
         ];
     }
 
@@ -387,7 +387,7 @@ impl Kit {
 
         canvas.stick(2.0);
         self.draw_name(canvas, mid);
-        self.draw_counters(canvas);
+        self.draw_counters(canvas, rewards);
         canvas.stick(1.0);
         let line = Look { scale: (0.96, 1.0), additive: true, ..PLAIN };
         canvas.sprite("floorLine_01_001", mid, LINE, line);
@@ -428,14 +428,14 @@ impl Kit {
         }
     }
 
-    fn draw_counters(&self, canvas: &mut Canvas) {
+    fn draw_counters(&self, canvas: &mut Canvas, rewards: &Rewards) {
         let [stars, coins, orbs] = self.earned;
         let rows = [
             ("GJ_starsIcon_001", stars),
             ("GJ_moonsIcon_001", 0),
             ("GJ_coinsIcon_001", coins),
             ("GJ_coinsIcon2_001", 0),
-            ("currencyOrbIcon_001", orbs),
+            ("currencyOrbIcon_001", rewards.orbs(orbs)),
             ("GJ_diamondsIcon_001", 0),
             ("currencyDiamondIcon_001", 0),
         ];
@@ -452,8 +452,8 @@ impl Kit {
         canvas.sprite("GJ_unlockTxt_001", mid, 156.7, PLAIN);
         let dark = Look::tinted([0.0; 3]).opacity(75.0 / 255.0);
         canvas.panel("square02b_001", mid, 94.9, (384.5, 99.8), 80.0 / 3.0, dark);
-        let plain = Palette { primary: [0.686; 3], secondary: [1.0; 3], glow: None };
-        let black = Palette { primary: [0.0; 3], secondary: [0.0; 3], glow: None };
+        let plain = Palette { primary: [0.686; 3], secondary: [1.0; 3], glow: None, details: true };
+        let black = Palette { primary: [0.0; 3], secondary: [0.0; 3], glow: None, details: true };
         let items = self.items();
         for (i, item) in items.iter().skip(self.page * PER_PAGE).take(PER_PAGE).enumerate() {
             let Some(item) = *item else { continue };

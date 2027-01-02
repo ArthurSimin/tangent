@@ -1,7 +1,7 @@
 //! Music and sounds, read from the player's own Geometry Dash folder.
 
 use rodio::{OutputStream, OutputStreamBuilder, Sink, Source};
-use std::{fs::File, path::Path, sync::Arc};
+use std::{fs::File, path::Path, sync::Arc, time::Duration};
 
 /// A song held in memory, so attempts restart instantly.
 pub struct Song {
@@ -139,7 +139,8 @@ fn decode(resources: &Path, file: &str) -> Result<rodio::Decoder<std::io::BufRea
 
 pub struct Audio {
     stream: OutputStream,
-    menu: Option<Sink>,
+    /// What plays over and over outside of levels, and its file.
+    menu: Option<(&'static str, Sink)>,
     song: Option<Sink>,
     /// Volumes of the music and of everything else, 0 to 1.
     music: f32,
@@ -156,18 +157,23 @@ impl Audio {
 
     pub fn set_volumes(&mut self, music: f32, sound: f32) {
         (self.music, self.sound) = (music, sound);
-        for sink in [&self.menu, &self.song].into_iter().flatten() {
+        for sink in self.menu.iter().map(|m| &m.1).chain(&self.song) {
             sink.set_volume(music);
         }
     }
 
-    pub fn menu_music(&mut self, resources: &Path) -> Result<(), String> {
+    /// Plays a file until something else is played. After something else, it
+    /// fades in over a number of seconds.
+    pub fn menu_music(&mut self, resources: &Path, file: &'static str, fade: f32) -> Result<(), String> {
         self.stop_song();
-        if self.menu.is_none() {
+        if self.menu.as_ref().is_none_or(|m| m.0 != file) {
+            let fade = if self.menu.take().is_some() { fade } else { 0.0 };
             let sink = Sink::connect_new(self.stream.mixer());
             sink.set_volume(self.music);
-            sink.append(decode(resources, "menuLoop.mp3")?.repeat_infinite());
-            self.menu = Some(sink);
+            let music = decode(resources, file)?.repeat_infinite();
+            // A fade of no length at all isn't allowed.
+            sink.append(music.fade_in(Duration::from_secs_f32(fade.max(0.001))));
+            self.menu = Some((file, sink));
         }
         Ok(())
     }
@@ -201,10 +207,15 @@ impl Audio {
     }
 
     pub fn play_sound(&self, resources: &Path, file: &str) {
+        self.play_sound_at(resources, file, 1.0);
+    }
+
+    /// The same, but quieter.
+    pub fn play_sound_at(&self, resources: &Path, file: &str, volume: f32) {
         match decode(resources, file) {
             Ok(sound) => {
                 let sink = Sink::connect_new(self.stream.mixer());
-                sink.set_volume(self.sound);
+                sink.set_volume(self.sound * volume);
                 sink.append(sound);
                 sink.detach();
             }

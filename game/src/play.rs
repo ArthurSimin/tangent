@@ -8,7 +8,7 @@ use crate::{
     particles::{Emitter, Flow, Wave, draw_ribbon},
     pause::{Facts, Pause},
     prize::Prize,
-    physics::{Course, Event, HALF, Kind as Shape, Player, RUN, STEPS_PER_SECOND},
+    physics::{Course, Event, Kind as Shape, MINI_SIZE, Mode, Player, RUN, STEPS_PER_SECOND},
     profile::{Kind, Palette, Profile, load_file, save_file},
     render::{Canvas, HEIGHT, Look, PLAIN, view},
     rewards::{Stats, earned, load_results},
@@ -23,7 +23,7 @@ use crate::{
 
 /// The levels that can be played, with their songs. Their files are numbered
 /// from 1 in the same order.
-pub const LEVELS: [(&str, &str); 8] = [
+pub const LEVELS: [(&str, &str); 13] = [
     ("Stereo Madness", "StereoMadness.mp3"),
     ("Back On Track", "BackOnTrack.mp3"),
     ("Polargeist", "Polargeist.mp3"),
@@ -32,6 +32,11 @@ pub const LEVELS: [(&str, &str); 8] = [
     ("Cant Let Go", "CantLetGo.mp3"),
     ("Jumper", "Jumper.mp3"),
     ("Time Machine", "TimeMachine.mp3"),
+    ("Cycles", "Cycles.mp3"),
+    ("xStep", "xStep.mp3"),
+    ("Clutterfunk", "Clutterfunk.mp3"),
+    ("Theory of Everything", "TheoryOfEverything.mp3"),
+    ("Electroman Adventures", "Electroman.mp3"),
 ];
 const PRACTICE_SONG: &str = "StayInsideMe.mp3";
 
@@ -52,11 +57,12 @@ const ENTRANCE: f32 = 15.0;
 const SETTLE_FROM: f32 = 60.0;
 /// Share of the way to its goal the camera moves per physics step.
 const FOLLOW: f32 = 0.025;
-/// Time for the camera and the ceiling to settle around a ship.
+/// Time for the camera, floor and ceiling to settle around a ship or a ball.
 const ROOM_TIME: f32 = 0.5;
-/// The same when flying from one ship portal into another.
+/// The same when going from one such portal into another.
 const NEXT_ROOM_TIME: f32 = 0.4;
-const SHIP_ROOM: f32 = 300.0;
+/// The player shrinks and grows this fast.
+const RESIZE_TIME: f32 = 0.5;
 /// The exit wall stands this far past the last object, and the run ends
 /// this far before the wall.
 const WALL_AFTER: f32 = 340.0;
@@ -94,6 +100,8 @@ const PARALLAX: f32 = 0.1;
 const TRAIL_TIME: f32 = 0.3;
 /// The bottom of a ship's engine from its middle, where the trail comes out.
 const ENGINE: (f32, f32) = (-12.0, -9.0);
+/// The same below a UFO.
+const SAUCER: (f32, f32) = (0.0, -11.0);
 /// Outlines of the cube left behind on the way into the exit.
 const GHOST_EVERY: f32 = 0.05;
 const GHOST_TIME: f32 = 0.4;
@@ -117,6 +125,10 @@ const CYAN: [f32; 3] = rgb(0, 255, 255);
 const PINK: [f32; 3] = rgb(255, 0, 255);
 const ORANGE: [f32; 3] = rgb(255, 150, 0);
 const BLUE: [f32; 3] = rgb(0, 150, 255);
+const RED: [f32; 3] = rgb(255, 50, 50);
+/// Portals that make the player small, and those that undo it.
+const SMALL: [f32; 3] = rgb(255, 0, 150);
+const LARGE: [f32; 3] = rgb(0, 255, 150);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Entry {
@@ -124,7 +136,64 @@ enum Entry {
     Rise,
     Grow,
     Fall,
+    /// From the left, and from the right.
+    SlideBack,
     Slide,
+    Shrink,
+    /// Not even a fade.
+    Still,
+    /// Diagonally, away from the middle and to the left or right.
+    CornerBack,
+    Corner,
+    /// From above and below, or out of the middle.
+    Split,
+    Join,
+}
+
+impl Entry {
+    /// The entry effect a trigger turns on.
+    fn of(id: u32) -> Option<Self> {
+        Some(match id {
+            22 => Entry::Still,
+            23 => Entry::Rise,
+            24 => Entry::Fall,
+            25 => Entry::SlideBack,
+            26 => Entry::Slide,
+            27 => Entry::Grow,
+            28 => Entry::Shrink,
+            56 => Entry::CornerBack,
+            57 => Entry::Corner,
+            58 => Entry::Split,
+            59 => Entry::Join,
+            _ => return None,
+        })
+    }
+
+    /// How far from its place something is, and its size, once this share of
+    /// it has come in. Things above the middle may go another way.
+    fn place(self, seen: f32, high: bool) -> (f32, f32, f32) {
+        let away = (1.0 - seen) * 100.0;
+        let side = if high { away } else { -away };
+        let corner = std::f32::consts::FRAC_1_SQRT_2;
+        match self {
+            Entry::Fade | Entry::Still => (0.0, 0.0, 1.0),
+            Entry::Rise => (0.0, -away, 1.0),
+            Entry::Fall => (0.0, away, 1.0),
+            Entry::SlideBack => (-away, 0.0, 1.0),
+            Entry::Slide => (away, 0.0, 1.0),
+            Entry::Grow => (0.0, 0.0, seen),
+            Entry::Shrink => (0.0, 0.0, 1.75 - 0.75 * seen),
+            Entry::CornerBack => (-away * corner, side * corner, 1.0),
+            Entry::Corner => (away * corner, side * corner, 1.0),
+            Entry::Split => (0.0, side, 1.0),
+            Entry::Join => (0.0, -side, 1.0),
+        }
+    }
+}
+
+/// Starts and ends slowly.
+fn gentle(t: f32) -> f32 {
+    if t < 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t).powi(2) }
 }
 
 #[derive(Clone, Copy)]
@@ -167,8 +236,10 @@ struct Camera {
     height: f32,
     /// On its way to a ship's room.
     room: Option<Move>,
-    /// The floor and ceiling stay put on screen from one room to the next.
-    pinned: bool,
+    /// How far a room's floor and ceiling are from the edges of the screen,
+    /// and how far they were in the room before.
+    inset: f32,
+    last_inset: f32,
     /// Waits for the player to run in from the left.
     entrance: bool,
     /// Steps since it began to settle at the exit.
@@ -178,7 +249,7 @@ struct Camera {
 impl Camera {
     fn new(width: f32, height: f32, entrance: bool) -> Self {
         let x = if entrance { ENTRANCE } else { LEAD - width / 2.0 };
-        Self { x, y: 0.0, width, height, room: None, pinned: false, entrance, settling: None }
+        Self { x, y: 0.0, width, height, room: None, inset: 0.0, last_inset: 0.0, entrance, settling: None }
     }
 
     /// Eases toward its last stop, where the exit wall is at the right edge.
@@ -201,21 +272,24 @@ impl Camera {
             }
         }
         let middle = self.height / 2.0;
-        if player.ship {
-            let to = player.room.0 as f32 + FLOOR + SHIP_ROOM / 2.0 - middle;
+        if player.mode != Mode::Cube {
+            let size = (player.room.1 - player.room.0) as f32;
+            let to = player.room.0 as f32 + FLOOR + size / 2.0 - middle;
+            let inset = middle - size / 2.0;
             if self.room.as_ref().is_none_or(|r| r.to != to) {
-                self.pinned = self.room.is_some();
-                let time = if self.pinned { NEXT_ROOM_TIME } else { ROOM_TIME };
+                let next = self.room.is_some();
+                self.last_inset = if next { self.inset } else { inset };
+                let time = if next { NEXT_ROOM_TIME } else { ROOM_TIME };
                 self.room = Some(Move { from: self.y, to, since: 0.0, time });
             }
             if let Some(room) = &mut self.room {
                 room.since += dt;
-                let t = (room.since / room.time).min(1.0);
-                let eased = if t < 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t).powi(2) };
+                let eased = gentle((room.since / room.time).min(1.0));
                 self.y = room.from + (room.to - room.from) * eased;
+                self.inset = self.last_inset + (inset - self.last_inset) * eased;
             }
         } else {
-            (self.room, self.pinned) = (None, false);
+            self.room = None;
             let y = player.y as f32 + FLOOR;
             // The room ahead of a jump is kept on the side it goes to.
             let (up, down) =
@@ -236,6 +310,7 @@ struct Shard {
     rotation: f32,
     spin: f32,
     size: f32,
+    scale: f32,
 }
 
 enum Phase {
@@ -292,6 +367,9 @@ struct Checkpoint {
     next: usize,
     background: Fade,
     ground: Fade,
+    line: Fade,
+    block: Fade,
+    broken: Vec<usize>,
     entry: Entry,
     camera: Camera,
     ceiling: f32,
@@ -299,6 +377,42 @@ struct Checkpoint {
     taken: Vec<usize>,
     streaking: bool,
     ghosting: bool,
+}
+
+const BOLT_TIME: f32 = 0.5;
+
+/// Lightning that strikes a portal which changes the player's size.
+struct Bolt {
+    age: f32,
+    color: [f32; 3],
+    points: Vec<(f32, f32)>,
+}
+
+impl Bolt {
+    fn new(to: (f32, f32), from: (f32, f32), color: [f32; 3], random: &mut Random) -> Self {
+        let mut points = vec![from, to];
+        // Bends the middle of every part, less each time.
+        for bend in [30.0, 15.0, 7.0] {
+            let bent = points.windows(2).flat_map(|w| {
+                let mut stray = || (random.unit() * 2.0 - 1.0) * bend;
+                [w[0], ((w[0].0 + w[1].0) / 2.0 + stray(), (w[0].1 + w[1].1) / 2.0 + stray())]
+            });
+            points = bent.chain([to]).collect();
+        }
+        Self { age: 0.0, color, points }
+    }
+
+    fn draw(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
+        const HALF_LINE: f32 = 0.4;
+        let opacity = 1.0 - self.age / BOLT_TIME;
+        for w in self.points.windows(2) {
+            let ((ax, ay), (bx, by)) = ((w[0].0 + ox, w[0].1 + oy), (w[1].0 + ox, w[1].1 + oy));
+            let long = (bx - ax).hypot(by - ay).max(0.01);
+            let (nx, ny) = ((ay - by) / long * HALF_LINE, (bx - ax) / long * HALF_LINE);
+            let corners = [(ax + nx, ay + ny), (bx + nx, by + ny), (bx - nx, by - ny), (ax - nx, ay - ny)];
+            canvas.shape(corners, Look { opacity, additive: true, ..Look::tinted(self.color) });
+        }
+    }
 }
 
 /// Lines of light rushing up or down the screen.
@@ -315,6 +429,11 @@ struct Effects {
     /// Behind a ship, and the extra ones while it climbs.
     sparks: Emitter,
     thrust: Emitter,
+    /// Under a UFO, and when it jumps.
+    hover: Emitter,
+    puff: Emitter,
+    /// What is left of broken bricks, and where they were.
+    rubble: Vec<(f32, f32, Emitter)>,
     land: Emitter,
     explode: Emitter,
     coin: Emitter,
@@ -344,9 +463,16 @@ pub struct Play {
     phase: Phase,
     background: Fade,
     ground: Fade,
+    /// The colours of the floor's line and of the blocks.
+    line: Fade,
+    block: Fade,
     entry: Entry,
+    /// Bricks the player ran through, by place in `course.boxes`.
+    broken: Vec<usize>,
+    /// The player's size before the last change, and seconds since.
+    resized: (f32, f32),
     camera: Camera,
-    /// How far the ship's ceiling has slid in, 0 to 1.
+    /// How far a room's floor and ceiling have slid in, 0 to 1.
     ceiling: f32,
     owed: f32,
     time: f32,
@@ -388,6 +514,7 @@ pub struct Play {
     height: f32,
     effects: Effects,
     waves: Vec<Wave>,
+    bolt: Option<Bolt>,
     shards: Vec<Shard>,
     streaks: Vec<Streaks>,
     trail: Vec<(f32, f32, f32)>,
@@ -423,13 +550,18 @@ impl Play {
             let (name, color, dx) = match o.id {
                 10 => ("portalEffect01", rgb(0, 255, 255), -5.0),
                 11 => ("portalEffect02", YELLOW, -5.0),
-                12 => ("portalEffect01", rgb(0, 255, 50), -5.0),
-                13 => ("portalEffect02", rgb(255, 0, 255), -5.0),
+                12 => ("portalEffect03", rgb(77, 255, 0), -5.0),
+                13 => ("portalEffect04", PINK, -5.0),
                 35 => ("bumpEffect", YELLOW, 0.0),
                 36 => ("ringEffect", YELLOW, 0.0),
                 45 => ("portalEffect02", ORANGE, -5.0),
                 46 => ("portalEffect01", CYAN, -5.0),
+                47 => ("portalEffect02", rgb(255, 100, 0), -5.0),
                 67 => ("bumpEffect", CYAN, 0.0),
+                84 => ("ringEffect", CYAN, 0.0),
+                99 => ("portalEffect08", rgb(0, 255, 0), -5.0),
+                101 => ("portalEffect09", PINK, -5.0),
+                111 => ("portalEffect02", rgb(255, 200, 0), -5.0),
                 140 => ("bumpEffect", PINK, 0.0),
                 141 => ("ringEffect", PINK, 0.0),
                 142 => ("coinEffect", rgb(255, 200, 0), 0.0),
@@ -439,13 +571,22 @@ impl Play {
             let (sin, cos) = (-o.rotation.to_radians()).sin_cos();
             // Coins let go of their sparks at the bottom edge.
             let dy = if o.id == 142 { -14.0 } else { 0.0 };
-            let emitter = load(name, color)?.aim(o.flip_x, o.flip_y, o.rotation);
+            let emitter = load(name, color)?;
+            let emitter = match o.id {
+                84 => emitter.cool(rgb(0, 125, 255)),
+                111 => emitter.cool(rgb(255, 100, 0)),
+                _ => emitter,
+            };
+            let emitter = emitter.aim(o.flip_x, o.flip_y, o.rotation);
             objects.push((i, o.x + dx * cos, o.y + dx * sin + dy, emitter));
         }
         let effects = Effects {
             drag: load("dragEffect", primary)?,
             sparks: load("dragEffect", rgb(255, 120, 0))?.cool(rgb(255, 0, 0)),
             thrust: load("dragEffect", rgb(255, 190, 0))?.cool(rgb(255, 0, 0)),
+            hover: load("dragEffect", palette.secondary)?,
+            puff: load("burstEffect", [1.0; 3])?,
+            rubble: Vec::new(),
             land: load("landEffect", primary)?,
             explode: load("explodeEffect", mix(primary, [1.0; 3], 0.1))?,
             coin: load("coinPickupEffect", YELLOW)?,
@@ -469,7 +610,11 @@ impl Play {
             phase: Phase::Running,
             background: Fade::still(level.background),
             ground: Fade::still(level.ground),
+            line: Fade::still([1.0; 3]),
+            block: Fade::still([1.0; 3]),
             entry: Entry::Fade,
+            broken: Vec::new(),
+            resized: (1.0, RESIZE_TIME),
             camera: Camera::new(width, height, true),
             ceiling: 0.0,
             owed: 0.0,
@@ -500,6 +645,7 @@ impl Play {
             height,
             effects,
             waves: Vec::new(),
+            bolt: None,
             shards: Vec::new(),
             streaks: Vec::new(),
             trail: Vec::new(),
@@ -564,7 +710,9 @@ impl Play {
         self.phase = Phase::Running;
         self.background = Fade::still(self.level.background);
         self.ground = Fade::still(self.level.ground);
+        (self.line, self.block) = (Fade::still([1.0; 3]), Fade::still([1.0; 3]));
         self.entry = Entry::Fade;
+        self.broken.clear();
         let entrance = std::mem::take(&mut self.fresh);
         self.camera = Camera::new(self.width, self.height, entrance);
         self.label = if entrance { ENTRANCE + self.width / 2.0 } else { LEAD + LABEL_AHEAD };
@@ -579,6 +727,7 @@ impl Play {
         self.had = self.progress.coins;
         (self.resumed, self.quick_pauses) = (QUICK_PAUSE, 0);
         self.waves.clear();
+        self.bolt = None;
         self.shards.clear();
         self.streaks.clear();
         self.trail.clear();
@@ -588,16 +737,19 @@ impl Play {
         self.beams.clear();
         let e = &mut self.effects;
         for emitter in [
-            &mut e.sparks, &mut e.thrust, &mut e.drag, &mut e.land, &mut e.explode, &mut e.coin, &mut e.glitter, &mut e.exit,
+            &mut e.sparks, &mut e.thrust, &mut e.hover, &mut e.puff, &mut e.drag, &mut e.land, &mut e.explode, &mut e.coin, &mut e.glitter, &mut e.exit,
         ] {
             emitter.clear();
         }
         e.finish.iter_mut().for_each(Emitter::clear);
+        e.rubble.clear();
         if let Some(from) = self.checkpoints.last() {
             self.player = from.player.clone();
             self.player.holding = holding;
             self.next = from.next;
             (self.background, self.ground) = (from.background, from.ground);
+            (self.line, self.block) = (from.line, from.block);
+            self.broken = from.broken.clone();
             self.entry = from.entry;
             self.camera = from.camera.clone();
             (self.camera.width, self.camera.height) = (self.width, self.height);
@@ -605,10 +757,11 @@ impl Play {
             self.time = from.time;
             self.taken = from.taken.iter().map(|&i| (i, COIN_TIME)).collect();
             (self.streaking, self.ghosting) = (from.streaking, from.ghosting);
-            self.effects.glitter.run(self.player.ship);
+            self.effects.glitter.run(self.player.mode.flies());
             self.label = self.camera.x + self.width / 2.0;
         }
         self.mirror = f32::from(self.player.mirrored);
+        self.resized = (self.size(), RESIZE_TIME);
         // The background and ground carry on from where the last attempt left them.
         self.scrolled_at = self.camera.x;
         self.since_start = 0.0;
@@ -806,6 +959,9 @@ impl Play {
             next: self.next,
             background: self.background,
             ground: self.ground,
+            line: self.line,
+            block: self.block,
+            broken: self.broken.clone(),
             entry: self.entry,
             camera: self.camera.clone(),
             ceiling: self.ceiling,
@@ -828,7 +984,7 @@ impl Play {
 
     pub fn press(&mut self, down: bool) {
         if matches!(self.phase, Phase::Running) {
-            self.player.hold(down, &mut self.events);
+            self.player.hold(down, &self.course, &mut self.events);
         } else {
             // Kept for the next attempt, so a held button jumps right away.
             self.player.holding = down;
@@ -896,7 +1052,7 @@ impl Play {
     }
 
     fn step(&mut self, assets: &Assets, mut audio: Option<&mut Audio>) {
-        let flying = self.player.ship;
+        let before = self.player.mode;
         self.player.step(&self.course, &mut self.events);
         let x = self.player.x as f32;
         let dt = 1.0 / STEPS_PER_SECOND as f32;
@@ -907,18 +1063,17 @@ impl Play {
                 _ if o.touch => {}
                 (29, Some((color, time))) => self.background.start(color, time),
                 (30, Some((color, time))) => self.ground.start(color, time),
-                (22, _) => self.entry = Entry::Fade,
-                (23, _) => self.entry = Entry::Rise,
-                (24, _) => self.entry = Entry::Fall,
-                (26, _) => self.entry = Entry::Slide,
-                (27, _) => self.entry = Entry::Grow,
+                (104, Some((color, time))) => self.line.start(color, time),
+                (105, Some((color, time))) => self.block.start(color, time),
                 (32, _) => self.ghosting = true,
                 (33, _) => self.ghosting = false,
-                _ => {}
+                _ => self.entry = Entry::of(o.id).unwrap_or(self.entry),
             }
         }
         self.background.update(dt);
         self.ground.update(dt);
+        self.line.update(dt);
+        self.block.update(dt);
 
         self.camera.follow(&self.player, self.wall(), dt);
 
@@ -928,27 +1083,57 @@ impl Play {
                     self.jumps += 1;
                     self.news.jumps += 1;
                 }
-                Event::Landed if !self.player.ship => {
+                Event::Landed if !self.player.mode.flies() => {
                     self.effects.land.burst();
                     self.streaking = false;
                 }
                 Event::Landed => {}
-                Event::BecameShip(i) => {
-                    self.effects.glitter.run(true);
-                    self.streaking = false;
+                Event::Became(i) => {
+                    let mode = self.player.mode;
+                    self.effects.glitter.run(mode.flies());
+                    self.streaking &= !mode.flies();
                     self.lit.push((i, 0.0));
-                    if !flying {
-                        let b = self.course.boxes[i];
-                        self.waves.push(Wave {
-                            x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
-                            color: rgb(255, 0, 255), behind: true, age: -EFFECT_DELAY,
-                            ..Wave::default()
-                        });
+                    let color = match mode {
+                        Mode::Cube => continue,
+                        Mode::Ship => PINK,
+                        Mode::Ball => RED,
+                        Mode::Ufo => ORANGE,
+                    };
+                    if mode != before {
+                        self.flare(i, color);
                     }
                 }
-                Event::BecameCube(i) => {
-                    self.effects.glitter.run(false);
+                Event::Resized(i) => {
+                    let mini = self.player.mini;
+                    self.resized = (if mini { 1.0 } else { self.player_size(true) }, 0.0);
                     self.lit.push((i, 0.0));
+                    self.flare(i, if mini { SMALL } else { LARGE });
+                    // Closes in on a player that shrinks, and bursts from one that grows.
+                    self.waves.push(if mini {
+                        Wave {
+                            from: 50.0, time: 0.25, flow: Flow::Gathering, color: SMALL, follows: true, behind: true,
+                            ..Wave::default()
+                        }
+                    } else {
+                        Wave {
+                            from: 10.0, to: 40.0, time: 0.3, color: LARGE, follows: true, behind: true,
+                            ..Wave::default()
+                        }
+                    });
+                    let (x, y) = (self.course.boxes[i].x as f32, self.course.boxes[i].y as f32);
+                    let color = if mini { SMALL } else { LARGE };
+                    self.bolt = Some(Bolt::new((x, y), self.bolt_from(x), color, &mut self.random));
+                }
+                Event::Broke(i) => {
+                    self.broken.push(i);
+                    let b = self.course.boxes[i];
+                    match Emitter::load(assets.dir(), "glassDestroy01", self.block.now) {
+                        Ok(mut pieces) => {
+                            pieces.burst();
+                            self.effects.rubble.push((b.x as f32, b.y as f32, pieces));
+                        }
+                        Err(e) => eprintln!("{e}"),
+                    }
                 }
                 Event::Coin(i) => {
                     self.taken.push((i, -EFFECT_DELAY));
@@ -974,49 +1159,50 @@ impl Play {
                     self.streaking = true;
                     let b = self.course.boxes[i];
                     let wave = || Wave { x: b.x as f32, y: b.y as f32, ..Wave::default() };
-                    let color = if matches!(b.id, 140 | 141) { PINK } else { YELLOW };
+                    let color = match b.id {
+                        140 | 141 => PINK,
+                        67 | 84 => CYAN,
+                        _ => YELLOW,
+                    };
                     self.waves.push(match b.id {
-                        36 | 141 => {
+                        36 | 84 | 141 => {
                             self.lit.push((i, 0.0));
                             Wave {
                                 from: 35.0, time: 0.4, flow: Flow::Gathering, color,
                                 behind: true, ..wave()
                             }
                         }
-                        id => Wave {
+                        _ => Wave {
                             from: 14.0, to: 45.0, time: 0.3, opacity: 0.6,
-                            color: if id == 67 { CYAN } else { color }, behind: true, ..wave()
+                            color, behind: true, ..wave()
                         },
                     });
-                    if b.id == 67 {
+                    if matches!(b.id, 67 | 84) {
                         self.rush();
                     }
                 }
                 Event::Turned(i) => {
                     self.streaking = true;
                     self.lit.push((i, 0.0));
-                    let b = self.course.boxes[i];
-                    self.waves.push(Wave {
-                        x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
-                        color: if b.id == 10 { BLUE } else { YELLOW },
-                        behind: true, ..Wave::default()
-                    });
+                    let id = self.course.boxes[i].id;
+                    self.flare(i, if id == 10 { BLUE } else { YELLOW });
                     self.rush();
                 }
                 Event::Mirrored(i) => {
                     self.lit.push((i, 0.0));
-                    let b = self.course.boxes[i];
-                    self.waves.push(Wave {
-                        x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare,
-                        color: if b.id == 45 { ORANGE } else { CYAN },
-                        behind: true, ..Wave::default()
-                    });
+                    let id = self.course.boxes[i].id;
+                    self.flare(i, if id == 45 { ORANGE } else { CYAN });
                 }
                 Event::Triggered(i) => {
                     let (b, objects) = (self.course.boxes[i], &self.level.objects);
                     let hit = |o: &&Object| o.touch && o.id == b.id && o.order == b.order;
                     if let Some((color, time)) = objects.iter().find(hit).and_then(|o| o.color) {
-                        let part = if b.id == 29 { &mut self.background } else { &mut self.ground };
+                        let part = match b.id {
+                            29 => &mut self.background,
+                            104 => &mut self.line,
+                            105 => &mut self.block,
+                            _ => &mut self.ground,
+                        };
                         part.start(color, time);
                     }
                 }
@@ -1029,6 +1215,27 @@ impl Play {
         if x >= self.wall() - EXIT_BEFORE {
             self.phase = Phase::Leaving(0.0);
         }
+    }
+
+    /// Where lightning toward something at `x` starts: above the screen.
+    fn bolt_from(&mut self, x: f32) -> (f32, f32) {
+        (x - 50.0 + self.random.unit() * 150.0, self.camera.y - FLOOR + self.height + 50.0)
+    }
+
+    /// Lightning makes the background and the floor flicker.
+    fn lit_up(&self, color: [f32; 3]) -> [f32; 3] {
+        let on = self.bolt.as_ref().is_some_and(|b| b.age < 0.1 || (0.16..0.21).contains(&b.age));
+        // Black stays black.
+        if on && color != [0.0; 3] { scenery::brighten(color, 0.2, 0.25) } else { color }
+    }
+
+    /// The light a portal gives off when it is used.
+    fn flare(&mut self, index: usize, color: [f32; 3]) {
+        let b = self.course.boxes[index];
+        self.waves.push(Wave {
+            x: b.x as f32, y: b.y as f32, from: 50.0, time: 0.35, flow: Flow::Flare, color,
+            behind: true, age: -EFFECT_DELAY, ..Wave::default()
+        });
     }
 
     /// Lines of light in the direction gravity now pulls.
@@ -1122,7 +1329,13 @@ impl Play {
         let icon = self.profile.icon(self.shape());
         let layers = [("_2_001", self.palette.secondary), ("_001", self.palette.primary)]
             .map(|(part, color)| (assets.frame(&format!("{icon}{part}")), color));
-        let half = if self.player.ship { (19.0, 12.0) } else { (15.5, 15.5) };
+        let half = match self.player.mode {
+            Mode::Cube => (15.5, 15.5),
+            Mode::Ship => (19.0, 12.0),
+            Mode::Ball => (18.0, 18.0),
+            Mode::Ufo => (19.0, 8.5),
+        };
+        let scale = self.player_size(self.player.mini);
         let mut cuts = |half: f32| {
             let mut at = vec![-half];
             while at[at.len() - 1] < half - 6.0 {
@@ -1150,13 +1363,14 @@ impl Play {
                 let mut random = |low: f32, high: f32| low + self.random.unit() * (high - low);
                 self.shards.push(Shard {
                     layers: pieces,
-                    x: self.player.x as f32 + mx * turn.cos() - my * turn.sin(),
-                    y: self.player.y as f32 + mx * turn.sin() + my * turn.cos(),
+                    x: self.player.x as f32 + (mx * turn.cos() - my * turn.sin()) * scale,
+                    y: self.player.y as f32 + (mx * turn.sin() + my * turn.cos()) * scale,
                     vx: mx * 4.0 + random(-20.0, 140.0),
                     vy: my * 5.0 + random(160.0, 420.0),
                     rotation: self.player.rotation as f32,
                     spin: random(-500.0, 500.0),
-                    size: (c[1] - c[0]).min(r[1] - r[0]) / 2.0,
+                    size: (c[1] - c[0]).min(r[1] - r[0]) / 2.0 * scale,
+                    scale,
                 });
             }
         }
@@ -1164,7 +1378,23 @@ impl Play {
 
     /// What the player is right now.
     fn shape(&self) -> Kind {
-        if self.player.ship { self.profile.flyer() } else { Kind::Cube }
+        match self.player.mode {
+            Mode::Cube => Kind::Cube,
+            Mode::Ship => self.profile.flyer(),
+            Mode::Ball => Kind::Ball,
+            Mode::Ufo => Kind::Ufo,
+        }
+    }
+
+    fn player_size(&self, mini: bool) -> f32 {
+        if mini { MINI_SIZE as f32 } else { 1.0 }
+    }
+
+    /// How large the player is drawn; it springs to a new size.
+    fn size(&self) -> f32 {
+        let (from, since) = self.resized;
+        let to = self.player_size(self.player.mini);
+        if since >= RESIZE_TIME { to } else { from + (to - from) * elastic_out(since / RESIZE_TIME, 0.3) }
     }
 
     /// The coins collected before or on this attempt.
@@ -1300,30 +1530,43 @@ impl Play {
 
         let running = matches!(self.phase, Phase::Running);
         let (x, y, turn) = self.pose();
-        let flying = self.player.ship;
-        let slide = if self.player.ship { dt } else { -dt } / ROOM_TIME;
+        self.resized.1 += dt;
+        let mode = self.player.mode;
+        let flying = mode == Mode::Ship;
+        let (size, half) = (self.size(), self.player.half() as f32);
+        let slide = if mode != Mode::Cube { dt } else { -dt } / ROOM_TIME;
         self.ceiling = (self.ceiling + slide).clamp(0.0, 1.0);
 
         let r = &mut self.random;
         let e = &mut self.effects;
-        e.drag.run(running && self.player.grounded);
+        e.drag.run(running && self.player.grounded && !mode.flies());
         e.sparks.run(running && flying);
         e.thrust.run(running && flying && self.player.holding);
+        e.hover.run(running && mode == Mode::Ufo);
+        e.puff.run(running && mode == Mode::Ufo && self.player.holding);
         let up = self.player.up() as f32;
         e.drag.upside_down = self.player.flipped;
         e.land.upside_down = self.player.flipped;
         e.sparks.upside_down = self.player.flipped;
         e.thrust.upside_down = self.player.flipped;
-        e.drag.update(dt, x - 10.0, y - 13.0 * up, r);
-        // The bottom of the ship's engine, where the trail starts as well.
+        e.hover.upside_down = self.player.flipped;
+        e.puff.upside_down = self.player.flipped;
+        e.drag.update(dt, x - 10.0 * size, y - (half - 2.0) * up, r);
+        // The bottom of the ship's engine or the UFO, where the trail starts as well.
         let (sin, cos) = (-turn.to_radians()).sin_cos();
         let engine = |(dx, dy): (f32, f32)| {
-            (x + dx * cos - dy * up * sin, y + dx * sin + dy * up * cos)
+            let (dx, dy) = (dx * size, dy * up * size);
+            (x + dx * cos - dy * sin, y + dx * sin + dy * cos)
         };
-        let from = engine(ENGINE);
+        let from = engine(if mode == Mode::Ufo { SAUCER } else { ENGINE });
         e.sparks.update(dt, from.0, from.1, r);
         e.thrust.update(dt, from.0, from.1, r);
-        e.land.update(dt, x, y - 15.0 * up, r);
+        e.hover.update(dt, from.0, from.1, r);
+        e.puff.update(dt, from.0, from.1, r);
+        for (px, py, pieces) in &mut e.rubble {
+            pieces.update(dt, *px, *py, r);
+        }
+        e.land.update(dt, x, y - half * up, r);
         e.explode.update(dt, x, y, r);
         if let Some((i, _)) = self.taken.last() {
             let b = self.course.boxes[*i];
@@ -1362,8 +1605,7 @@ impl Play {
         }
         self.trail.retain(|t| t.2 < TRAIL_TIME);
         let leaving = if let Phase::Leaving(since) = self.phase { Some(since) } else { None };
-        if flying && (running || leaving.is_some()) {
-            let from = engine(ENGINE);
+        if mode.flies() && (running || leaving.is_some()) {
             self.trail.push((from.0, from.1, 0.0));
         } else if self.streaking && running {
             self.trail.push((x, y, 0.0));
@@ -1375,6 +1617,10 @@ impl Play {
         let ghosts = leaving.or((self.ghosting && running).then_some(self.time));
         if ghosts.is_some_and(|t| (t / GHOST_EVERY) as u32 != ((t - dt) / GHOST_EVERY) as u32) {
             self.ghosts.push((x, y, turn, 0.0));
+        }
+        self.bolt = self.bolt.take().filter(|b| b.age < BOLT_TIME);
+        if let Some(bolt) = &mut self.bolt {
+            bolt.age += dt;
         }
         self.waves.retain_mut(|w| {
             if w.follows {
@@ -1405,7 +1651,7 @@ impl Play {
         while x < canvas.width {
             canvas.stretch(
                 "game_bg_01_001", x, -cy * PARALLAX, BACKGROUND_SIZE, BACKGROUND_SIZE,
-                Look::tinted(self.background.now),
+                Look::tinted(self.lit_up(self.background.now)),
             );
             x += BACKGROUND_SIZE;
         }
@@ -1426,6 +1672,9 @@ impl Play {
         for wave in self.waves.iter().filter(|w| w.behind) {
             wave.draw(canvas, ox, oy);
         }
+        if let Some(bolt) = &self.bolt {
+            bolt.draw(canvas, ox, oy);
+        }
         self.effects.coin.draw(canvas, ox, oy, true);
         for &(layer, i) in &order[backs..split] {
             self.draw_object(canvas, layer, i, ox, oy);
@@ -1440,7 +1689,8 @@ impl Play {
             canvas.sprite("checkpoint_01_001", x, y, PLAIN.opacity(seen));
         }
         self.effects.glitter.draw(canvas, ox, oy, true);
-        for e in [&self.effects.drag, &self.effects.sparks, &self.effects.thrust] {
+        let e = &self.effects;
+        for e in [&e.drag, &e.sparks, &e.thrust, &e.hover, &e.puff] {
             e.draw(canvas, ox, oy, true);
         }
         self.draw_trail(canvas, ox, oy);
@@ -1470,13 +1720,16 @@ impl Play {
             emitter.draw(canvas, ox, oy, true);
         }
 
-        let floor = if self.camera.pinned { (self.height - SHIP_ROOM) / 2.0 } else { oy };
+        // A room's floor and ceiling slide in from the edges of the screen.
+        let (inside, inset) = (gentle(self.ceiling), self.camera.inset);
+        let from = if self.player.mode == Mode::Cube { oy } else { oy.max(0.0) };
+        let floor = from + (inset - from) * inside;
         let label_x = canvas.across(self.label + ox);
         canvas.mirror = 0.0;
-        ground(canvas, floor, self.scroll, self.ground.now, false);
+        ground(canvas, floor, self.scroll, self.lit_up(self.ground.now), self.line.now, false);
         if self.ceiling > 0.0 {
-            let hidden = (1.0 - self.ceiling).powi(2) * 60.0;
-            ground(canvas, floor + SHIP_ROOM + hidden, self.scroll, self.ground.now, true);
+            let top = self.height - inset * inside;
+            ground(canvas, top, self.scroll, self.lit_up(self.ground.now), self.line.now, true);
         }
         let label = format!("Attempt {}", self.attempt);
         let hide = if self.practice { Opt::HidePracticeAttempts } else { Opt::HideAttempts };
@@ -1534,21 +1787,19 @@ impl Play {
     fn draw_object(&self, canvas: &mut Canvas, layer: i32, index: usize, ox: f32, oy: f32) {
         let o = &self.level.objects[index];
         let (mut x, mut y) = (o.x + ox, o.y + oy);
-        let seen = (x.min(canvas.width - x) / EDGE).clamp(0.0, 1.0);
+        let still = self.entry == Entry::Still;
+        let seen = if still { 1.0 } else { (x.min(canvas.width - x) / EDGE).clamp(0.0, 1.0) };
         let opacity = seen;
-        let mut scale = 1.0;
         // What belongs above or below the screen stays hidden, even where the
         // entry effect would move it into view.
         let half = scenery::height(canvas.assets, o.id) / 2.0;
         if y - half > canvas.height || y + half < 0.0 {
             return;
         }
-        match self.entry {
-            Entry::Fade => {}
-            Entry::Rise => y -= (1.0 - seen) * 100.0,
-            Entry::Grow => scale = seen,
-            Entry::Fall => y += (1.0 - seen) * 100.0,
-            Entry::Slide => x += (1.0 - seen) * 100.0,
+        let (dx, dy, scale) = self.entry.place(seen, y > self.height / 2.0);
+        (x, y) = (x + dx, y + dy);
+        if o.id == 143 && self.broken.iter().any(|i| self.is_box(*i, o)) {
+            return;
         }
         if o.id == 142 && self.taken.iter().any(|(i, _)| self.is_box(*i, o)) {
             return;
@@ -1556,11 +1807,13 @@ impl Play {
         let flash = self.lit.iter().find(|(i, _)| self.is_box(*i, o)).map_or(0.0, |(_, age)| {
             (age / 0.05).min((0.35 - age) / 0.25).clamp(0.0, 1.0)
         });
-        let still = matches!(o.id, 36 | 141) && self.on(Opt::NoOrbScale);
+        let still = matches!(o.id, 36 | 84 | 141) && self.on(Opt::NoOrbScale);
         let pose = Pose {
             x, y, scale, opacity, ring: self.ring, time: self.time, flash,
             pulse: if still { 1.0 } else { self.pulse },
             palette: self.palette,
+            block: self.block.now,
+            light: scenery::light(self.background.now, self.palette.primary),
             had: o.id == 142
                 && (0..self.course.boxes.len()).any(|i| self.is_box(i, o) && self.had_coin(i)),
         };
@@ -1594,8 +1847,8 @@ impl Play {
     }
 
     fn draw_boxes(&self, canvas: &mut Canvas, ox: f32, oy: f32) {
-        let mut frame = |x: f32, y: f32, w: f32, h: f32, color: [f32; 3]| {
-            const LINE: f32 = 0.8;
+        const LINE: f32 = 0.8;
+        let frame = |canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, color: [f32; 3]| {
             let look = Look::tinted(color);
             let (l, r, b, t) = (x - w, x + w, y - h, y + h);
             let mut bar = |l: f32, r: f32, b: f32, t: f32| {
@@ -1606,25 +1859,46 @@ impl Play {
             bar(l, l + LINE, b, t);
             bar(r - LINE, r, b, t);
         };
+        // Saw blades are round.
+        let circle = |canvas: &mut Canvas, x: f32, y: f32, radius: f32, color: [f32; 3]| {
+            const PARTS: usize = 32;
+            let at = |i: usize, r: f32| {
+                let (sin, cos) = (i as f32 / PARTS as f32 * std::f32::consts::TAU).sin_cos();
+                (x + r * cos, y + r * sin)
+            };
+            for i in 0..PARTS {
+                let inner = radius - LINE;
+                let corners = [at(i, radius), at(i + 1, radius), at(i + 1, inner), at(i, inner)];
+                canvas.shape(corners, Look::tinted(color));
+            }
+        };
         for b in &self.course.boxes {
             let x = b.x as f32 + ox;
             if x < -60.0 || x > self.width + 60.0 {
                 continue;
             }
+            if self.broken.iter().any(|&i| std::ptr::eq(b, &self.course.boxes[i])) {
+                continue;
+            }
             let color = match b.kind {
-                Shape::Solid => rgb(0, 60, 255),
+                Shape::Solid | Shape::Brick => rgb(0, 60, 255),
                 Shape::Hazard => rgb(255, 0, 0),
                 Shape::Trigger => continue,
                 _ => rgb(0, 255, 0),
             };
-            frame(x, b.y as f32 + oy, b.half_w as f32, b.half_h as f32, color);
+            let (x, y) = (x, b.y as f32 + oy);
+            match b.radius {
+                Some(radius) => circle(canvas, x, y, radius as f32, color),
+                None => frame(canvas, x, y, b.half_w as f32, b.half_h as f32, color),
+            }
         }
         let (x, y) = (self.player.x as f32 + ox, self.player.y as f32 + oy);
         if self.practice && self.on(Opt::NoPlayerBox) {
             return;
         }
-        frame(x, y, HALF as f32, HALF as f32, rgb(255, 0, 0));
-        frame(x, y, 4.5, 4.5, rgb(0, 60, 255));
+        let (half, core) = (self.player.half() as f32, self.player.core() as f32);
+        frame(canvas, x, y, half, half, rgb(255, 0, 0));
+        frame(canvas, x, y, core, core, rgb(0, 60, 255));
     }
 
     /// The boxes that say which keys place and remove checkpoints.
@@ -1643,12 +1917,12 @@ impl Play {
             let look = Look { rotation: turn, additive: true, ..Look::scaled(0.55) };
             let look = Look { color: self.palette.primary, ..look }.opacity(0.6 * (1.0 - age / GHOST_TIME));
             let (sin, cos) = (-turn.to_radians()).sin_cos();
-            let icon = format!("{}_001", self.profile.icon(Kind::Cube));
-            if self.player.ship {
-                canvas.sprite(&icon, x + ox - 5.0 * sin, y + oy + 5.0 * cos, look);
-            } else {
-                canvas.sprite(&icon, x + ox, y + oy, Look { scale: (1.0, 1.0), ..look });
-            }
+            let size = self.player_size(self.player.mini);
+            // Only the rider of something that flies leaves one.
+            let kind = if self.player.mode == Mode::Ball { Kind::Ball } else { Kind::Cube };
+            let icon = format!("{}_001", self.profile.icon(kind));
+            let (scale, up) = if self.player.mode.flies() { (0.55 * size, 5.0 * size) } else { (size, 0.0) };
+            canvas.sprite(&icon, x + ox - up * sin, y + oy + up * cos, Look { scale: (scale, scale), ..look });
         }
         if self.on(Opt::NoPlayerTrail) {
             return;
@@ -1673,8 +1947,10 @@ impl Play {
             Phase::Dead(..) | Phase::Done(_) => return,
         }
         let up = self.player.up() as f32;
+        let grown = self.size();
         let icon = |canvas: &mut Canvas, kind: Kind, dx: f32, dy: f32, size: f32| {
             let (sin, cos) = (-turn.to_radians()).sin_cos();
+            let (dx, dy, size) = (dx * grown, dy * grown, size * grown);
             let (px, py) = (x + dx * cos - dy * sin, y + dx * sin + dy * cos);
             let look = Look { scale: (size, size * up), rotation: turn, ..PLAIN };
             icons::draw(
@@ -1683,6 +1959,11 @@ impl Play {
         };
         match self.shape() {
             Kind::Cube => icon(canvas, Kind::Cube, 0.0, 0.0, 1.0),
+            Kind::Ball => icon(canvas, Kind::Ball, 0.0, 0.0, 1.0),
+            Kind::Ufo => {
+                icon(canvas, Kind::Cube, 0.0, 5.0 * up, 0.55);
+                icon(canvas, Kind::Ufo, 0.0, -7.0 * up, 1.0);
+            }
             // The rider sits on a ship, but wears the jetpack.
             Kind::Jetpack => {
                 icon(canvas, Kind::Jetpack, -7.0, 0.0, 0.8);
@@ -1694,8 +1975,8 @@ impl Play {
                     let (sin, cos) = (-turn.to_radians()).sin_cos();
                     // The flames are drawn upright and have to point backwards.
                     let look =
-                        Look { rotation: turn - 90.0, additive: true, ..Look::scaled(1.6) };
-                    let (dx, dy) = (-30.0, ENGINE.1 * up);
+                        Look { rotation: turn - 90.0, additive: true, ..Look::scaled(1.6 * grown) };
+                    let (dx, dy) = (-30.0 * grown, ENGINE.1 * up * grown);
                     let at = (x + dx * cos - dy * sin, y + dx * sin + dy * cos);
                     canvas.sprite(&flame, at.0, at.1, look);
                 }
@@ -1770,7 +2051,8 @@ impl Play {
         for s in &self.shards {
             let (sin, cos) = (-s.rotation.to_radians()).sin_cos();
             for &(frame, dx, dy, color) in &s.layers {
-                let look = Look { rotation: s.rotation, color, opacity, ..PLAIN };
+                let look = Look { rotation: s.rotation, color, opacity, ..Look::scaled(s.scale) };
+                let (dx, dy) = (dx * s.scale, dy * s.scale);
                 let (x, y) = (s.x + dx * cos - dy * sin, s.y + dx * sin + dy * cos);
                 canvas.frame(frame, x + ox, y + oy, look);
             }
@@ -2019,16 +2301,16 @@ mod tests {
         let step = 1.0 / STEPS_PER_SECOND as f32;
         let mut camera = Camera::new(480.0, 384.0, false);
         let mut player = Player::default();
-        (player.ship, player.room) = (true, (0.0, 300.0));
+        (player.mode, player.room) = (Mode::Ship, (0.0, 300.0));
         for _ in 0..200 {
             camera.follow(&player, 1e6, step);
         }
-        assert!((camera.y - 48.0).abs() < 0.01 && !camera.pinned);
+        assert!((camera.y - 48.0).abs() < 0.01 && camera.inset == 42.0);
         player.room = (150.0, 450.0);
         for _ in 0..48 {
             camera.follow(&player, 1e6, step);
         }
-        assert!((camera.y - 123.0).abs() < 1.0 && camera.pinned);
+        assert!((camera.y - 123.0).abs() < 1.0 && camera.inset == 42.0);
         for _ in 0..60 {
             camera.follow(&player, 1e6, step);
         }

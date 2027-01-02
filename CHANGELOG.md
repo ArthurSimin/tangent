@@ -2,7 +2,18 @@
 
 All versions of Tangent, newest first.
 
-## Unreleased
+## 1.3.0 (2027-01-01)
+
+### Added
+
+- **Cycles**, **xStep**, **Clutterfunk**, **Theory of Everything** and **Electroman Adventures**, from start to
+  finish, with all their coins
+- **The ball and the UFO**, and the portals that change into them
+- **The mini size**, with the lightning when it changes
+- Everything new these levels are made of, such as their saws, blocks and decorations
+- **The shop**, behind the rope in the Icon Kit: 42 icons, colours, trails and death effects to buy with the orbs
+  you earn, and its keeper. Better not poke him too often.
+- The Icon Kit shows the orbs you have left; the stats still show all you ever earned
 
 ### Changed
 
@@ -11,6 +22,7 @@ All versions of Tangent, newest first.
 ### Fixed
 
 - The words on the launcher's wide buttons sit in the middle
+- On Windows, the game no longer closes right away when Fullscreen is on without Borderless
 
 ## 1.2.0 (2026-12-29)
 
